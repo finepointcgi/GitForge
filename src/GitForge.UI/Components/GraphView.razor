@@ -172,7 +172,7 @@
     private int WipLaneAt(GraphRow row) => WipIndex >= 0 && _wipLane >= 0 && row.RowIndex <= _headRow ? _wipLane : -1;
     private int GraphWidth => Filtered ? 36 : (int)Math.Clamp(GraphCell.Geometry.Width(Math.Max(_maxLanes, WipIndex >= 0 ? _wipLane + 1 : 0)) + 10, 40, 420);
 
-    private bool GraphFirst => W.Settings.GraphBeforeRefs;
+    private bool GraphFirst => !W.Settings.RefsBeforeGraph;
 
     private static readonly RenderFragment RefHead = @<span class="gf-col-ref gf-head-cell">Branch / Tag<span class="gf-col-resize right" data-var="--gf-col-ref" data-target="gf-graph" data-dir="right" data-min="60" data-max="600"></span></span>;
 
@@ -409,7 +409,7 @@
         {
             "author" => s with { ShowAuthorColumn = !s.ShowAuthorColumn },
             "date" => s with { ShowDateColumn = !s.ShowDateColumn },
-            "order" => s with { GraphBeforeRefs = !s.GraphBeforeRefs },
+            "order" => s with { RefsBeforeGraph = !s.RefsBeforeGraph },
             _ => s with { ShowShaColumn = !s.ShowShaColumn },
         });
         StateHasChanged();

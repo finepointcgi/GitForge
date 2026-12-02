@@ -6,35 +6,21 @@
   --gf-radius: 6px;
 }
 
-/* Dark: the logo's forest greens, kept near-black so code and diffs stay neutral. Text and dim text are at least
-   13:1 and 7:1 on every surface (WCAG AAA). Keep in sync with GitForgeTheme.PaletteDark. */
+/* Surfaces come from the color theme (GitForgeTheme.Presets) as inline variables on .gf-shell:
+   --gf-bg-0 graph canvas · --gf-bg-1 side panels · --gf-bg-2 toolbar, headers · --gf-bg-3 inputs, chips · --gf-border · --gf-text · --gf-dim */
 .gf-shell.dark {
-  --gf-bg-0: #0a120e;     /* graph canvas */
-  --gf-bg-1: #0e1813;     /* side panels */
-  --gf-bg-2: #122019;     /* toolbar, headers */
-  --gf-bg-3: #192b21;     /* inputs, hover */
-  --gf-border: #22382b;
-  --gf-text: #edf5ef;
-  --gf-dim: #a8bdb0;
-  --gf-hover: rgba(160, 230, 180, .055);
+  --gf-hover: color-mix(in srgb, var(--gf-text) 6%, transparent);
   --gf-shadow: 0 8px 24px rgba(0, 0, 0, .5);
 }
 
 .gf-shell.light {
-  --gf-bg-0: #ffffff;
-  --gf-bg-1: #f6f7f9;
-  --gf-bg-2: #eef0f4;
-  --gf-bg-3: #e4e7ec;
-  --gf-border: #d9dde4;
-  --gf-text: #1c2230;
-  --gf-dim: #5d6677;
-  --gf-hover: rgba(0, 0, 0, .04);
+  --gf-hover: color-mix(in srgb, var(--gf-text) 5%, transparent);
   --gf-shadow: 0 8px 24px rgba(20, 30, 50, .15);
 }
 
 .gf-shell {
   --gf-accent: var(--mud-palette-primary);
-  --gf-on-accent: var(--mud-palette-primary-text); /* text on accent fills: dark on GitForge green, white on darker accents */
+  --gf-on-accent: var(--mud-palette-primary-text); /* text on accent fills: dark on the bright dark-mode accents, white on darker ones */
   --gf-selected: color-mix(in srgb, var(--gf-accent) 20%, transparent);
   --gf-add: #3fb950;
   --gf-del: #f85149;
@@ -93,7 +79,7 @@ kbd { font-family: var(--gf-mono); font-size: 10.5px; padding: 1px 5px; border: 
 .gf-banner { display: flex; align-items: center; gap: 8px; padding: 6px 12px; flex: none; background: color-mix(in srgb, var(--gf-mod) 18%, var(--gf-bg-1)); border-bottom: 1px solid var(--gf-border); }
 
 /* ---------- Three-pane body ---------- */
-.gf-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--gf-left-w, 250px) 4px minmax(0, 1fr) 4px min(var(--gf-right-w, clamp(380px, 32vw, 640px)), 60%); }
+.gf-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--gf-left-w, 250px) 4px minmax(0, 1fr) 4px min(var(--gf-right-w, clamp(420px, 36vw, 720px)), 60%); }
 .gf-body.no-repo { grid-template-columns: var(--gf-left-w, 250px) 4px minmax(0, 1fr); }
 .gf-left { min-height: 0; overflow: auto; background: var(--gf-bg-1); }
 .gf-center { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--gf-bg-0); }
@@ -109,6 +95,23 @@ kbd { font-family: var(--gf-mono); font-size: 10.5px; padding: 1px 5px; border: 
 .gf-update-notes { max-height: 240px; overflow: auto; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--gf-border); border-radius: 6px; background: var(--gf-bg-0); white-space: pre-wrap; font-size: 12px; }
 .gf-update-error { color: var(--gf-del); }
 .gf-settings-section { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--gf-border); }
+
+/* Color theme picker (Settings). Each card draws a tiny app from its theme's colors (--p-*); dialogs render outside
+   .gf-shell, so the card chrome uses MudBlazor's palette. */
+.gf-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 2px 0 4px; }
+.gf-theme-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 5px 5px 6px; border: 1px solid var(--mud-palette-lines-default); border-radius: 8px; background: transparent; color: var(--mud-palette-text-primary); font: inherit; font-size: 12px; cursor: pointer; text-align: center; }
+.gf-theme-card:hover { border-color: var(--mud-palette-text-secondary); }
+.gf-theme-card:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 2px; }
+.gf-theme-card.selected { border-color: var(--p-accent); box-shadow: 0 0 0 1px var(--p-accent); }
+.gf-theme-card.selected .gf-theme-name { font-weight: 700; }
+.gf-theme-preview { display: grid; width: 100%; grid-template-columns: 30% 1fr; grid-template-rows: 9px 1fr; height: 52px; overflow: hidden; border: 1px solid var(--p-border); border-radius: 5px; background: var(--p-canvas); }
+.gf-theme-preview-bar { grid-column: 1 / -1; background: var(--p-header); border-bottom: 1px solid var(--p-border); }
+.gf-theme-preview-side { background: var(--p-panel); border-right: 1px solid var(--p-border); }
+.gf-theme-preview-main { display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 0 7px; }
+.gf-theme-preview-main > span { display: block; height: 4px; border-radius: 2px; }
+.gf-theme-preview-main .accent { width: 55%; height: 6px; background: var(--p-accent); }
+.gf-theme-preview-main .text { width: 80%; background: var(--p-text); }
+.gf-theme-preview-main .dim { width: 60%; background: var(--p-dim); }
 
 .gf-splitter { background: var(--gf-border); position: relative; z-index: 2; touch-action: none; }
 .gf-splitter-x { cursor: col-resize; width: 4px; }

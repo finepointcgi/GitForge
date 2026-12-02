@@ -38,6 +38,19 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(2, (await reloaded.LoadAsync()).AutoFetchMinutes);
     }
 
+    [Theory]
+    [InlineData("false")] // the old default, stored by every install
+    [InlineData("true")]
+    public async Task OldGraphOrderSetting_IsIgnored_SoTheGraphComesFirst(string graphBeforeRefs)
+    {
+        await File.WriteAllTextAsync(_path, $$"""{ "graphBeforeRefs": {{graphBeforeRefs}} }""");
+        using var store = new JsonSettingsStore(_path);
+
+        var settings = await store.LoadAsync();
+
+        Assert.False(settings.RefsBeforeGraph);
+    }
+
     public void Dispose()
     {
         foreach (var f in new[] { _path, _path + ".tmp" })
