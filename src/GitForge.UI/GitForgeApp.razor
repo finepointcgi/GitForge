@@ -11,11 +11,13 @@
 
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_dark" />
 <MudPopoverProvider />
+
+@* Dialogs read IsDark too (the Settings theme previews follow the mode). *@
+<CascadingValue Value="_dark" Name="IsDark">
 <MudDialogProvider />
 <MudSnackbarProvider />
 
-<CascadingValue Value="_dark" Name="IsDark">
-<div class="gf-shell @(_dark ? "dark" : "light")">
+<div class="gf-shell @(_dark ? "dark" : "light")" style="@GitForgeTheme.CssVariables(_colorTheme, _dark)">
     <RepoTabs />
     <Toolbar Dark="_dark" />
 
@@ -124,7 +126,8 @@
 
 @code {
     private MudThemeProvider? _themeProvider;
-    private MudTheme _theme = GitForgeTheme.Create(AppSettings.DefaultAccentColor);
+    private MudTheme _theme = GitForgeTheme.Create(AppSettings.DefaultColorTheme, null);
+    private string _colorTheme = AppSettings.DefaultColorTheme;
     private bool _dark = true;
     private string _gitVersionText = string.Empty;
 
@@ -136,7 +139,8 @@
         Updates.UpdateFound += OnUpdateFound;
         Shortcuts.Command += OnCommand;
         await W.InitializeAsync();
-        _theme = GitForgeTheme.Create(W.Settings.AccentColor);
+        _colorTheme = W.Settings.ColorTheme;
+        _theme = GitForgeTheme.Create(_colorTheme, W.Settings.AccentColor);
         Shortcuts.Configure(W.Settings);
         SettingsStore.Changed += OnSettingsChanged;
         StartupTrace.Mark("blazor: settings loaded");
@@ -172,17 +176,23 @@
 
     private Task ShowUpdates() => Show<UpdateDialog>("Updates");
 
+    private ThemePreference? _appliedMode;
+    private bool _watchingSystemMode;
+
     private async Task ApplyThemePreferenceAsync()
     {
         if (_themeProvider is null) return;
-        _dark = W.Settings.Theme switch
+        var mode = W.Settings.Theme;
+        _appliedMode = mode;
+        _dark = mode switch
         {
             ThemePreference.Dark => true,
             ThemePreference.Light => false,
             _ => await _themeProvider.GetSystemDarkModeAsync(),
         };
-        if (W.Settings.Theme == ThemePreference.System)
+        if (mode == ThemePreference.System && !_watchingSystemMode)
         {
+            _watchingSystemMode = true; // once: the callback ignores changes while a fixed mode is chosen
             await _themeProvider.WatchSystemDarkModeAsync(dark =>
             {
                 if (W.Settings.Theme != ThemePreference.System) return Task.CompletedTask;
@@ -196,10 +206,12 @@
 
     private void OnSettingsChanged(object? sender, AppSettings s)
     {
-        _theme = GitForgeTheme.Create(s.AccentColor);
+        _colorTheme = s.ColorTheme;
+        _theme = GitForgeTheme.Create(s.ColorTheme, s.AccentColor);
         _ = InvokeAsync(async () =>
         {
             await Shortcuts.ApplyAsync(s);
+            if (_appliedMode is not null && s.Theme != _appliedMode) await ApplyThemePreferenceAsync(); // Mode changed in Settings
             StateHasChanged();
         });
     }

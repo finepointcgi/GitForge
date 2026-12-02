@@ -6,18 +6,40 @@
 <MudDialog>
     <DialogContent>
         <div class="gf-form-grid">
-            <MudSelect T="ThemePreference" @bind-Value="_s.Theme" Label="Theme" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
+            <MudSelect T="ThemePreference" @bind-Value="_s.Theme" Label="Mode" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true">
                 @foreach (var t in Enum.GetValues<ThemePreference>())
                 {
                     <MudSelectItem T="ThemePreference" Value="t">@t</MudSelectItem>
                 }
             </MudSelect>
-            <div class="gf-dialog-row">
-                <input type="color" value="@_s.AccentColor" @onchange="@(e => _s.AccentColor = e.Value?.ToString() ?? _s.AccentColor)" aria-label="Accent color" />
-                <span>Accent color <span class="gf-mono gf-dim">@_s.AccentColor</span></span>
-                @if (!string.Equals(_s.AccentColor, AppSettings.DefaultAccentColor, StringComparison.OrdinalIgnoreCase))
+            @* Each card previews the theme in the mode chosen above (System previews the mode on screen now). *@
+            <div class="gf-theme-grid" role="radiogroup" aria-label="Color theme">
+                @foreach (var p in GitForgeTheme.Presets)
                 {
-                    <button type="button" class="gf-link-button" @onclick="@(() => _s.AccentColor = AppSettings.DefaultAccentColor)">Use GitForge green</button>
+                    var on = string.Equals(p.Id, _s.ColorTheme, StringComparison.OrdinalIgnoreCase);
+                    var c = p.Surfaces(PreviewDark);
+                    <button type="button" role="radio" aria-checked="@(on ? "true" : "false")" aria-label="@p.Name" title="@p.Name" class="gf-theme-card @(on ? "selected" : null)"
+                            style="@($"--p-canvas:{c.Canvas};--p-panel:{c.Panel};--p-header:{c.Header};--p-border:{c.Border};--p-text:{c.Text};--p-dim:{c.Dim};--p-accent:{p.Accent(PreviewDark)};")"
+                            @onclick="@(() => PickTheme(p))">
+                        <span class="gf-theme-preview" aria-hidden="true">
+                            <span class="gf-theme-preview-bar"></span>
+                            <span class="gf-theme-preview-side"></span>
+                            <span class="gf-theme-preview-main">
+                                <span class="accent"></span>
+                                <span class="text"></span>
+                                <span class="dim"></span>
+                            </span>
+                        </span>
+                        <span class="gf-theme-name">@(on ? "✓ " : null)@p.Name</span>
+                    </button>
+                }
+            </div>
+            <div class="gf-dialog-row">
+                <input type="color" value="@EffectiveAccent" @onchange="@(e => _s.AccentColor = GitForgeTheme.IsHexColor(e.Value?.ToString()) ? e.Value!.ToString() : _s.AccentColor)" aria-label="Accent color" />
+                <span>Accent color <span class="gf-mono gf-dim">@EffectiveAccent</span> <span class="gf-dim">@(_s.AccentColor is null ? "(theme)" : "(custom)")</span></span>
+                @if (_s.AccentColor is not null)
+                {
+                    <button type="button" class="gf-link-button" @onclick="@(() => _s.AccentColor = null)">Use the @GitForgeTheme.Preset(_s.ColorTheme).Name accent</button>
                 }
             </div>
             <div class="gf-dialog-row">
@@ -87,10 +109,14 @@
 @code {
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
 
+    /// <summary>Whether the app is in dark mode now.</summary>
+    [CascadingParameter(Name = "IsDark")] private bool IsDark { get; set; }
+
     private sealed class Model
     {
         public ThemePreference Theme { get; set; }
-        public string AccentColor { get; set; } = AppSettings.DefaultAccentColor;
+        public string ColorTheme { get; set; } = AppSettings.DefaultColorTheme;
+        public string? AccentColor { get; set; }
         public bool VimNavigation { get; set; }
         public bool FetchOnOpen { get; set; }
         public bool AutoUpdateSubmodules { get; set; }
@@ -113,12 +139,29 @@
         var c = SettingsStore.Current;
         _s = new Model
         {
-            Theme = c.Theme, AccentColor = c.AccentColor, VimNavigation = c.VimNavigation, FetchOnOpen = c.FetchOnOpen,
+            Theme = c.Theme, ColorTheme = GitForgeTheme.Preset(c.ColorTheme).Id, AccentColor = c.AccentColor, VimNavigation = c.VimNavigation, FetchOnOpen = c.FetchOnOpen,
             AutoUpdateSubmodules = c.AutoUpdateSubmodules, SyntaxHighlighting = c.SyntaxHighlighting,
             AutoFetchMinutes = c.AutoFetchMinutes, GitExecutablePath = c.GitExecutablePath, ExternalMergeTool = c.ExternalMergeTool,
             ExternalDiffTool = c.ExternalDiffTool, TerminalCommand = c.TerminalCommand, EditorCommand = c.EditorCommand,
             CheckForUpdates = c.CheckForUpdates, UpdateFeed = c.UpdateFeed,
         };
+    }
+
+    private bool PreviewDark => _s.Theme switch
+    {
+        ThemePreference.Dark => true,
+        ThemePreference.Light => false,
+        _ => IsDark,
+    };
+
+    private string EffectiveAccent => GitForgeTheme.Accent(_s.ColorTheme, _s.AccentColor, PreviewDark);
+
+    /// <summary>Switching themes drops a custom accent, which was picked to suit the old surfaces.</summary>
+    private void PickTheme(ThemePreset preset)
+    {
+        if (string.Equals(preset.Id, _s.ColorTheme, StringComparison.OrdinalIgnoreCase)) return;
+        _s.ColorTheme = preset.Id;
+        _s.AccentColor = null;
     }
 
     /// <summary>A terminal or editor command GitForge can't run safely, or null.</summary>
@@ -146,7 +189,7 @@
         if (CommandError(m.TerminalCommand) is not null || CommandError(m.EditorCommand) is not null) return;
         await SettingsStore.UpdateAsync(c => c with
         {
-            Theme = m.Theme, AccentColor = m.AccentColor, VimNavigation = m.VimNavigation, FetchOnOpen = m.FetchOnOpen,
+            Theme = m.Theme, ColorTheme = m.ColorTheme, AccentColor = m.AccentColor, VimNavigation = m.VimNavigation, FetchOnOpen = m.FetchOnOpen,
             AutoUpdateSubmodules = m.AutoUpdateSubmodules, SyntaxHighlighting = m.SyntaxHighlighting,
             AutoFetchMinutes = Math.Clamp(m.AutoFetchMinutes, 0, 240),
             GitExecutablePath = string.IsNullOrWhiteSpace(m.GitExecutablePath) ? null : m.GitExecutablePath.Trim(),

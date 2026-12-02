@@ -2,6 +2,7 @@
 @inject ShortcutService Shortcuts
 @inject IDialogService Dialogs
 @inject IPlatformShell Shell
+@inject ISettingsStore SettingsStore
 
 <MudDialog Class="gf-palette" ContentClass="gf-palette-content">
     <DialogContent>
@@ -60,6 +61,10 @@
             new("Hosting accounts…", "Settings", Icons.Material.Outlined.ManageAccounts, K("accounts.open"), Cmd("accounts.open")),
             new("Settings…", "Settings", Icons.Material.Outlined.Settings, K("settings.open"), Cmd("settings.open")),
             new("Toggle light / dark theme", "Settings", Icons.Material.Outlined.DarkMode, K("theme.toggle"), Cmd("theme.toggle")),
+            .. GitForgeTheme.Presets
+                .Where(p => p != GitForgeTheme.Preset(W.Settings.ColorTheme))
+                .Select(p => new PaletteCommand($"Color theme: {p.Name}", "Settings", Icons.Material.Outlined.Palette, null,
+                    () => SettingsStore.UpdateAsync(s => s with { ColorTheme = p.Id, AccentColor = null }))),
             new("Keyboard shortcuts", "Help", Icons.Material.Outlined.Keyboard, K("help.shortcuts"), Cmd("help.shortcuts")),
             new("Check for updates…", "Help", Icons.Material.Outlined.SystemUpdateAlt, K("app.update"), Cmd("app.update")),
         ];

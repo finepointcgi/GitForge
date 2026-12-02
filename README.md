@@ -25,7 +25,7 @@ A fast, keyboard-first Git client for Windows, built with C#/.NET 10, Blazor, an
 - **External tools:** terminal and Explorer buttons; editor, diff tool (`git difftool`), and merge tool in **Settings › External tools**.
 - **Advanced Git:** visual interactive rebase, reflog recovery, conflict tools, submodules.
 - **Multi-account hosting:** tokens in Windows Credential Manager, repository browser, pull request list.
-- **Forest-green dark theme** matching the GitForge icon. The accent color defaults to GitForge green (a darker green in light mode, for contrast) and can be changed in **Settings**.
+- **Color themes**: Forge (forest green, matching the GitForge icon; the default), Slate, Graphite, Ember, and Dusk, each in dark and light mode. Pick one in **Settings** or the command palette. Each theme has a matching accent color, which you can replace with your own.
 - **Automatic updates:** installed copies check once a day and show **Update to x.y.z** in the status bar; updating downloads a small delta, verifies it, and restarts with your tabs. IT can pin the update source (including an offline share) or turn updates off by policy.
 - **Secure by default:** no telemetry (the update check sends only the app version and platform), HTTPS APIs by default (plain HTTP only for self-hosted servers you explicitly configure that way), no plaintext secrets on disk, hooks and signing honored.
 
@@ -105,7 +105,7 @@ These are the defaults; every shortcut can be changed or removed (press **?**). 
 
 Branch folders (feature/, fix/, chore/ …) start collapsed, except the one holding the current branch; the filter at the top of the sidebar stays in view and opens every folder with a match. Click a branch to jump to its commit; double-click to check it out; drag it onto another branch to merge or rebase. Hover a branch to hide it from the graph, or right-click to solo it. Click a stash to preview it. Right-click branches, tags, stashes, and commits for more actions.
 
-Drag the borders in the graph header to resize columns; double-click a border, or right-click the header and choose **Reset column widths**, to restore defaults. Widths are remembered. To put the graph left of the branch labels (Sourcetree's order), right-click the header and choose **Graph before Branch / Tag**.
+Drag the borders in the graph header to resize columns; double-click a border, or right-click the header and choose **Reset column widths**, to restore defaults. Widths are remembered. The graph is left of the branch labels (Sourcetree's order); to put the branch labels first, right-click the header and clear **Graph before Branch / Tag**.
 
 A **remote deleted** label means the branch's copy on the remote was deleted (usually after its pull request merged) and a fetch removed it. Local commits are untouched. Right-click to push it again, stop tracking, or delete it. **Clean up** in the toolbar (its badge counts these branches), or the note at the top of the Local list, checks each one against the remote's default branch (or another you choose) and lists it as merged, including after a squash or rebase merge, or not merged. Merged branches are selected for you; branches with unmerged commits, and branches checked out in a worktree without uncommitted changes (removing that worktree folder too), are yours to tick. Ctrl+Z restores the deleted branches.
 
