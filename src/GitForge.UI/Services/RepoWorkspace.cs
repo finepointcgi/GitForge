@@ -151,6 +151,9 @@ public sealed partial class RepoWorkspace : IAsyncDisposable
     public IReadOnlyList<BranchHead> GoneBranches =>
         Snapshot?.LocalBranches.Where(b => b.IsUpstreamGone && !b.IsCurrent).ToList() ?? [];
 
+    /// <summary>Local branches (other than the current one) that no remote has: deleted there or never pushed.</summary>
+    public IReadOnlyList<BranchHead> BranchesNotOnRemote => Snapshot is { } s ? BranchCleanup.NotOnRemote(s) : [];
+
     public RemoteInfo? DefaultRemote =>
         Snapshot?.Remotes.FirstOrDefault(r => r.Name == CurrentBranchHead?.RemoteName)
         ?? Snapshot?.Remotes.FirstOrDefault(r => r.Name == "origin")

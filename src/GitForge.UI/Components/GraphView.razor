@@ -174,7 +174,7 @@
 
     private bool GraphFirst => !W.Settings.RefsBeforeGraph;
 
-    private static readonly RenderFragment RefHead = @<span class="gf-col-ref gf-head-cell">Branch / Tag<span class="gf-col-resize right" data-var="--gf-col-ref" data-target="gf-graph" data-dir="right" data-min="60" data-max="600"></span></span>;
+    private static readonly RenderFragment RefHead = @<span class="gf-col-ref gf-head-cell"><span class="gf-ellipsis">Branch / Tag</span><span class="gf-col-resize right" data-var="--gf-col-ref" data-target="gf-graph" data-dir="right" data-min="60" data-max="600"></span></span>;
 
     private static readonly RenderFragment GraphHead = @<span class="gf-head-cell">Graph<span class="gf-col-resize right" data-var="--gf-col-graph" data-target="gf-graph" data-dir="right" data-min="30" data-max="800"></span></span>;
 
@@ -325,12 +325,20 @@
         if (local is not null) await W.CheckoutAsync(local.Name);
     }
 
+    /// <summary>
+    /// The default graph width fits the newest rows (what shows when a repository opens, and where most work happens),
+    /// not the widest row in all of history: one busy stretch long ago would otherwise leave a wide gap beside every
+    /// recent row. Older rows that need more lanes are clipped at the column border, which can be dragged wider.
+    /// </summary>
+    private const int LaneSizingRows = 200;
+
     private void ScanLanes()
     {
         var rows = W.Rows;
         if (_lanesScanned > rows.Count) _lanesScanned = 0;
-        for (var i = _lanesScanned; i < rows.Count; i++) _maxLanes = Math.Max(_maxLanes, rows[i].LaneCount);
-        _lanesScanned = rows.Count;
+        var end = Math.Min(rows.Count, LaneSizingRows);
+        for (var i = _lanesScanned; i < end; i++) _maxLanes = Math.Max(_maxLanes, rows[i].LaneCount);
+        _lanesScanned = Math.Max(_lanesScanned, end);
     }
 
     private void FindHeadRow()

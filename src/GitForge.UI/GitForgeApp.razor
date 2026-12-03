@@ -256,7 +256,8 @@
             case "remote.pull": await W.PullAsync(); break;
             case "remote.push": await W.PushAsync(); break;
             case "branch.new" when hasRepo: await Show<NewBranchDialog>("New branch"); break;
-            case "branch.cleanup" when hasRepo: await CleanUpBranchesAsync(); break;
+            case "branch.cleanup" when hasRepo: await CleanUpBranchesAsync(includeNeverPushed: false); break;
+            case "branch.prunelocal" when hasRepo: await CleanUpBranchesAsync(includeNeverPushed: true); break;
             case "stash.save" when hasRepo: await Show<StashDialog>("Stash changes"); break;
             case "stash.pop" when hasRepo: await W.PopStashAsync(); break;
             case "console.toggle" when hasRepo:
@@ -277,6 +278,7 @@
             case "commit.tag" when hasRepo: await WithSelectedCommit(c => CommitActions.NewTagAsync(W, Dialogs, c)); break;
             case "commit.patch" when hasRepo: await SavePatchesAsync(); break;
             case "worktree.add" when hasRepo: await Show<WorktreeDialog>("New worktree"); break;
+            case "worktree.prune" when hasRepo: await W.PruneWorktreesAsync(); break;
             case "bisect.good" when W.IsBisecting: await W.MarkBisectAsync(BisectMark.Good); break;
             case "bisect.bad" when W.IsBisecting: await W.MarkBisectAsync(BisectMark.Bad); break;
             case "bisect.skip" when W.IsBisecting: await W.MarkBisectAsync(BisectMark.Skip); break;
@@ -331,17 +333,29 @@
         if (file is not null) await W.FetchBundleAsync(file, "bundle");
     }
 
-    /// <summary>Reviews local branches whose copies on the remote were deleted, and deletes the ones chosen.</summary>
-    private async Task CleanUpBranchesAsync()
+    /// <summary>
+    /// Reviews local branches whose copies on the remote were deleted (and, with <paramref name="includeNeverPushed"/>,
+    /// ones never pushed), and deletes the ones chosen.
+    /// </summary>
+    private async Task CleanUpBranchesAsync(bool includeNeverPushed)
     {
-        if (W.GoneBranches.Count == 0)
+        if (includeNeverPushed && W.Snapshot is { Remotes.Count: 0 })
         {
-            W.Info("No local branches to clean up. None of their copies on the remote were deleted.");
+            W.Info("This repository has no remote, so every branch is local only. Delete branches from the branch list instead.");
+            return;
+        }
+
+        if ((includeNeverPushed ? W.BranchesNotOnRemote : W.GoneBranches).Count == 0)
+        {
+            W.Info(includeNeverPushed
+                ? "No local branches to prune. Every local branch is on the remote."
+                : "No local branches to clean up. None of their copies on the remote were deleted.");
             return;
         }
 
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true };
-        var dialog = await Dialogs.ShowAsync<CleanUpBranchesDialog>("Clean up branches", options);
+        var parameters = new DialogParameters<CleanUpBranchesDialog> { { d => d.IncludeNeverPushed, includeNeverPushed } };
+        var dialog = await Dialogs.ShowAsync<CleanUpBranchesDialog>(includeNeverPushed ? "Prune local branches" : "Clean up branches", parameters, options);
         await dialog.Result;
     }
 

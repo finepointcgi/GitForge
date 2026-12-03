@@ -1,4 +1,4 @@
-<div class="gf-side-section">
+<div class="gf-side-section @(Expanded ? "open" : null)">
     <button class="gf-side-title gf-side-toggle" @onclick="Toggle" aria-expanded="@Expanded">
         <MudIcon Icon="@(Expanded ? Icons.Material.Filled.ExpandMore : Icons.Material.Filled.ChevronRight)" Size="Size.Small" />
         <span>@Title</span>
