@@ -1,4 +1,4 @@
-<MudTooltip Text="@Hint" Delay="400">
+<MudTooltip Text="@Hint" Delay="400" RootClass="@Class">
     <button class="gf-tool @(Active ? "active" : null)" disabled="@Disabled" @onclick="OnClick" aria-label="@Hint">
         <span class="gf-tool-icon">
             <MudIcon Icon="@Icon" Size="Size.Small" />
@@ -19,4 +19,7 @@
     [Parameter] public bool Disabled { get; set; }
     [Parameter] public int Badge { get; set; }
     [Parameter] public EventCallback OnClick { get; set; }
+
+    /// <summary>Class on the outer element, such as <c>gf-tier-2</c>, which moves the button into the More menu on narrow windows.</summary>
+    [Parameter] public string? Class { get; set; }
 }

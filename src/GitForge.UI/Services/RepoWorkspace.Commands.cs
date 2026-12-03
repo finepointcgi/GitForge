@@ -241,6 +241,13 @@ public sealed partial class RepoWorkspace
     /// <summary>Another worktree with <paramref name="branch"/> checked out (git won't check it out twice), or null.</summary>
     public WorktreeInfo? WorktreeHolding(string branch) => Worktrees.FirstOrDefault(w => !w.IsCurrent && w.Branch == branch);
 
+    /// <summary>Like <see cref="WorktreeHolding"/>, after re-reading the worktree list, so worktrees made outside GitForge count too.</summary>
+    public async Task<WorktreeInfo?> WorktreeHoldingAsync(string branch)
+    {
+        if (_active is { } session) await RefreshWorktreesAsync(session);
+        return WorktreeHolding(branch);
+    }
+
     private async Task RefreshWorktreesAsync(RepoSession session)
     {
         try
@@ -320,7 +327,30 @@ public sealed partial class RepoWorkspace
     private Task ForgetRecentAsync(string path) =>
         _settings.UpdateAsync(s => s with { RecentRepositories = s.RecentRepositories.Where(r => !GitOutput.SamePath(r, path)).ToList() });
 
-    public Task PruneWorktreesAsync() => RunAsync("Pruning worktrees", (r, _) => r.Worktrees.PruneAsync(), "Forgot worktrees whose folders were deleted");
+    /// <summary>Forgets worktrees whose folders were deleted (<c>git worktree prune</c>), or says there are none.</summary>
+    public async Task PruneWorktreesAsync()
+    {
+        if (_active is not { } session) return;
+        int stale;
+        try
+        {
+            stale = (await session.Repo.Worktrees.ListAsync()).Count(w => w.IsPrunable);
+        }
+        catch (GitCommandException ex)
+        {
+            Error("Pruning worktrees", ex);
+            return;
+        }
+
+        if (stale == 0)
+        {
+            Info("No stale worktrees to prune. Every worktree's folder still exists.");
+            return;
+        }
+
+        var success = stale == 1 ? "Forgot 1 worktree whose folder was deleted" : $"Forgot {stale} worktrees whose folders were deleted";
+        await RunAsync("Pruning worktrees", (r, _) => r.Worktrees.PruneAsync(), success);
+    }
 
     // ---------- Bisect ----------
 

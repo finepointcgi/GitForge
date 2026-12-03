@@ -37,6 +37,20 @@ public class BranchCleanupTests
         Assert.Empty(BranchCleanup.BaseCandidates(snapshot, null, null));
     }
 
+    [Fact]
+    public void NotOnRemote_ListsBranchesDeletedOnTheRemoteAndNeverPushed()
+    {
+        static BranchHead Tracking(string name, bool gone) =>
+            new(name, $"refs/heads/{name}", "a1", IsRemote: false, IsCurrent: false, RemoteName: "origin", UpstreamName: $"origin/{name}", Ahead: gone ? null : 0, Behind: gone ? null : 0);
+
+        var snapshot = Snapshot(
+            [Local("main"), Local("work", current: true), Tracking("feature/merged", gone: true), Tracking("feature/live", gone: false), Local("spike"), Local("release/1.0"), Local("develop")],
+            [Remote("origin", "main"), Remote("origin", "feature/live"), Remote("upstream", "release/1.0")]);
+
+        // main and release/1.0 are on a remote (tracked or not), work is current, and a never-pushed develop is a trunk.
+        Assert.Equal(["feature/merged", "spike"], BranchCleanup.NotOnRemote(snapshot).Select(b => b.Name));
+    }
+
     [Theory]
     [InlineData("refs/remotes/origin/main\n", "origin/main")]
     [InlineData("refs/remotes/upstream/release/2.0", "upstream/release/2.0")]
