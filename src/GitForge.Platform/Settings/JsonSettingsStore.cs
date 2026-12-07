@@ -38,9 +38,9 @@ public sealed class JsonSettingsStore : ISettingsStore, IDisposable
                 {
                     await using var stream = File.OpenRead(_path);
                     Current = await JsonSerializer.DeserializeAsync<AppSettings>(stream, JsonOptions, cancellationToken).ConfigureAwait(false) ?? new AppSettings();
-                    if (string.Equals(Current.AccentColor, AppSettings.LegacyDefaultAccentColor, StringComparison.OrdinalIgnoreCase))
+                    if (IsStoredDefaultAccent(Current))
                     {
-                        Current = Current with { AccentColor = AppSettings.DefaultAccentColor }; // never customized: follow the new default
+                        Current = Current with { AccentColor = null }; // never customized: follow the color theme's accent
                     }
                 }
                 catch (JsonException)
@@ -58,6 +58,15 @@ public sealed class JsonSettingsStore : ISettingsStore, IDisposable
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// Settings saved before color themes always stored an accent: the old blue default or GitForge green. Neither was
+    /// a choice, so both mean "the theme's accent" now. Only the Forge theme existed then; with another theme, either is a choice.
+    /// </summary>
+    private static bool IsStoredDefaultAccent(AppSettings s) =>
+        string.Equals(s.ColorTheme, AppSettings.DefaultColorTheme, StringComparison.OrdinalIgnoreCase) &&
+        (string.Equals(s.AccentColor, AppSettings.LegacyDefaultAccentColor, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(s.AccentColor, AppSettings.DefaultAccentColor, StringComparison.OrdinalIgnoreCase));
 
     public Task SaveAsync(AppSettings settings, CancellationToken cancellationToken = default) =>
         UpdateAsync(_ => settings, cancellationToken);

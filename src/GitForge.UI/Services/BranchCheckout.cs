@@ -1,10 +1,39 @@
 using GitForge.Core.Models;
+using MudBlazor;
 
 namespace GitForge.UI.Services;
 
-/// <summary>Which branch a double-click checks out, in the sidebar or the graph.</summary>
+/// <summary>Checking out a branch from the sidebar, the graph, or a menu, and which branch a double-click checks out.</summary>
 public static class BranchCheckout
 {
+    /// <summary>
+    /// Checks out <paramref name="branch"/>. A remote branch checks out the local branch of the same name, created to track
+    /// it when there is none. Git checks a branch out in only one worktree at a time, so for a branch another worktree has,
+    /// this says so and offers to open that worktree rather than switching tabs without asking.
+    /// </summary>
+    public static async Task CheckoutAsync(RepoWorkspace w, IDialogService dialogs, BranchHead branch)
+    {
+        if (branch.IsRemote)
+        {
+            var name = LocalName(branch);
+            if (w.Snapshot?.LocalBranches.FirstOrDefault(b => b.Name == name) is { } existing) await CheckoutAsync(w, dialogs, existing);
+            else await w.RunAsync($"Checking out {name}", (r, _) => r.Branches.CheckoutRemoteBranchAsync(branch.Name, name), $"Created {name} tracking {branch.Name}");
+            return;
+        }
+
+        if (branch.IsCurrent) return;
+        if (await w.WorktreeHoldingAsync(branch.Name) is { } held)
+        {
+            var open = await dialogs.ShowMessageBoxAsync("Checked out in another worktree",
+                $"{branch.Name} is checked out in the worktree {held.Path}. Git checks out a branch in only one folder at a time. To check it out here, switch that worktree to another branch or remove it first.",
+                yesText: "Open that worktree", cancelText: "Cancel");
+            if (open == true) await w.OpenAsync(held.Path);
+            return;
+        }
+
+        await w.CheckoutAsync(branch.Name);
+    }
+
     /// <summary>The local branch a remote branch is checked out as: "origin/feature/x" → "feature/x".</summary>
     public static string LocalName(BranchHead remote) =>
         remote.RemoteName is { } name && remote.Name.StartsWith(name + "/", StringComparison.Ordinal) ? remote.Name[(name.Length + 1)..] : remote.Name;

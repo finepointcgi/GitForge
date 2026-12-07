@@ -11,13 +11,15 @@
 
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_dark" />
 
-@* Menus, dropdown lists, and dialogs render in these providers, outside .gf-shell; the wrapper gives them the shell's colors. *@
-<div class="gf-theme @(_dark ? "dark" : "light")">
+@* Menus, dropdown lists, and dialogs render in these providers, outside .gf-shell; the wrapper gives them the color theme too. *@
+<div class="gf-theme @(_dark ? "dark" : "light")" style="@GitForgeTheme.CssVariables(_colorTheme, _dark)">
 <MudPopoverProvider />
+
+@* Dialogs read IsDark too (the Settings theme previews follow the mode). *@
+<CascadingValue Value="_dark" Name="IsDark">
 <MudDialogProvider />
 <MudSnackbarProvider />
 
-<CascadingValue Value="_dark" Name="IsDark">
 <div class="gf-shell">
     <RepoTabs />
     <Toolbar Dark="_dark" />
@@ -128,7 +130,8 @@
 
 @code {
     private MudThemeProvider? _themeProvider;
-    private MudTheme _theme = GitForgeTheme.Create(AppSettings.DefaultAccentColor);
+    private MudTheme _theme = GitForgeTheme.Create(AppSettings.DefaultColorTheme, null);
+    private string _colorTheme = AppSettings.DefaultColorTheme;
     private bool _dark = true;
     private string _gitVersionText = string.Empty;
 
@@ -140,7 +143,8 @@
         Updates.UpdateFound += OnUpdateFound;
         Shortcuts.Command += OnCommand;
         await W.InitializeAsync();
-        _theme = GitForgeTheme.Create(W.Settings.AccentColor);
+        _colorTheme = W.Settings.ColorTheme;
+        _theme = GitForgeTheme.Create(_colorTheme, W.Settings.AccentColor);
         Shortcuts.Configure(W.Settings);
         SettingsStore.Changed += OnSettingsChanged;
         StartupTrace.Mark("blazor: settings loaded");
@@ -176,17 +180,23 @@
 
     private Task ShowUpdates() => Show<UpdateDialog>("Updates");
 
+    private ThemePreference? _appliedMode;
+    private bool _watchingSystemMode;
+
     private async Task ApplyThemePreferenceAsync()
     {
         if (_themeProvider is null) return;
-        _dark = W.Settings.Theme switch
+        var mode = W.Settings.Theme;
+        _appliedMode = mode;
+        _dark = mode switch
         {
             ThemePreference.Dark => true,
             ThemePreference.Light => false,
             _ => await _themeProvider.GetSystemDarkModeAsync(),
         };
-        if (W.Settings.Theme == ThemePreference.System)
+        if (mode == ThemePreference.System && !_watchingSystemMode)
         {
+            _watchingSystemMode = true; // once: the callback ignores changes while a fixed mode is chosen
             await _themeProvider.WatchSystemDarkModeAsync(dark =>
             {
                 if (W.Settings.Theme != ThemePreference.System) return Task.CompletedTask;
@@ -200,10 +210,12 @@
 
     private void OnSettingsChanged(object? sender, AppSettings s)
     {
-        _theme = GitForgeTheme.Create(s.AccentColor);
+        _colorTheme = s.ColorTheme;
+        _theme = GitForgeTheme.Create(s.ColorTheme, s.AccentColor);
         _ = InvokeAsync(async () =>
         {
             await Shortcuts.ApplyAsync(s);
+            if (_appliedMode is not null && s.Theme != _appliedMode) await ApplyThemePreferenceAsync(); // Mode changed in Settings
             StateHasChanged();
         });
     }
@@ -248,7 +260,8 @@
             case "remote.pull": await W.PullAsync(); break;
             case "remote.push": await W.PushAsync(); break;
             case "branch.new" when hasRepo: await Show<NewBranchDialog>("New branch"); break;
-            case "branch.cleanup" when hasRepo: await CleanUpBranchesAsync(); break;
+            case "branch.cleanup" when hasRepo: await CleanUpBranchesAsync(includeNeverPushed: false); break;
+            case "branch.prunelocal" when hasRepo: await CleanUpBranchesAsync(includeNeverPushed: true); break;
             case "stash.save" when hasRepo: await Show<StashDialog>("Stash changes"); break;
             case "stash.pop" when hasRepo: await W.PopStashAsync(); break;
             case "console.toggle" when hasRepo:
@@ -269,6 +282,7 @@
             case "commit.tag" when hasRepo: await WithSelectedCommit(c => CommitActions.NewTagAsync(W, Dialogs, c)); break;
             case "commit.patch" when hasRepo: await SavePatchesAsync(); break;
             case "worktree.add" when hasRepo: await Show<WorktreeDialog>("New worktree"); break;
+            case "worktree.prune" when hasRepo: await W.PruneWorktreesAsync(); break;
             case "bisect.good" when W.IsBisecting: await W.MarkBisectAsync(BisectMark.Good); break;
             case "bisect.bad" when W.IsBisecting: await W.MarkBisectAsync(BisectMark.Bad); break;
             case "bisect.skip" when W.IsBisecting: await W.MarkBisectAsync(BisectMark.Skip); break;
@@ -323,17 +337,29 @@
         if (file is not null) await W.FetchBundleAsync(file, "bundle");
     }
 
-    /// <summary>Reviews local branches whose copies on the remote were deleted, and deletes the ones chosen.</summary>
-    private async Task CleanUpBranchesAsync()
+    /// <summary>
+    /// Reviews local branches whose copies on the remote were deleted (and, with <paramref name="includeNeverPushed"/>,
+    /// ones never pushed), and deletes the ones chosen.
+    /// </summary>
+    private async Task CleanUpBranchesAsync(bool includeNeverPushed)
     {
-        if (W.GoneBranches.Count == 0)
+        if (includeNeverPushed && W.Snapshot is { Remotes.Count: 0 })
         {
-            W.Info("No local branches to clean up. None of their copies on the remote were deleted.");
+            W.Info("This repository has no remote, so every branch is local only. Delete branches from the branch list instead.");
+            return;
+        }
+
+        if ((includeNeverPushed ? W.BranchesNotOnRemote : W.GoneBranches).Count == 0)
+        {
+            W.Info(includeNeverPushed
+                ? "No local branches to prune. Every local branch is on the remote."
+                : "No local branches to clean up. None of their copies on the remote were deleted.");
             return;
         }
 
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true };
-        var dialog = await Dialogs.ShowAsync<CleanUpBranchesDialog>("Clean up branches", options);
+        var parameters = new DialogParameters<CleanUpBranchesDialog> { { d => d.IncludeNeverPushed, includeNeverPushed } };
+        var dialog = await Dialogs.ShowAsync<CleanUpBranchesDialog>(includeNeverPushed ? "Prune local branches" : "Clean up branches", parameters, options);
         await dialog.Result;
     }
 

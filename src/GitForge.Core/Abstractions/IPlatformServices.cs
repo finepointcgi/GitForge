@@ -22,14 +22,23 @@ public enum ThemePreference
 /// <summary>Per-user, non-secret settings persisted as JSON.</summary>
 public sealed record AppSettings
 {
-    /// <summary>GitForge green (the logo's lime). Light mode shows it as a darker green for contrast on white.</summary>
+    /// <summary>GitForge green (the logo's lime), the Forge theme's accent. Light mode shows it as a darker green for contrast on white.</summary>
     public const string DefaultAccentColor = "#86D24A";
 
-    /// <summary>The blue default before the green theme; stored settings with it are moved to <see cref="DefaultAccentColor"/>.</summary>
+    /// <summary>The blue default before the green theme; stored settings with it now follow the color theme's accent.</summary>
     public const string LegacyDefaultAccentColor = "#3B82F6";
 
+    /// <summary>The Forge color theme: forest-green surfaces matching the GitForge logo.</summary>
+    public const string DefaultColorTheme = "forge";
+
+    /// <summary>Dark, light, or follow the system.</summary>
     public ThemePreference Theme { get; init; } = ThemePreference.System;
-    public string AccentColor { get; init; } = DefaultAccentColor;
+
+    /// <summary>Color theme id (surfaces and accent for both modes); an unknown id shows the Forge theme.</summary>
+    public string ColorTheme { get; init; } = DefaultColorTheme;
+
+    /// <summary>Custom accent (#RRGGBB) that replaces the color theme's own; null uses the theme's accent.</summary>
+    public string? AccentColor { get; init; }
     public bool VimNavigation { get; init; } = true;
     public string? GitExecutablePath { get; init; }
     public string? DefaultCloneDirectory { get; init; }
@@ -54,8 +63,11 @@ public sealed record AppSettings
     public bool ShowDateColumn { get; init; } = true;
     public bool ShowShaColumn { get; init; }
 
-    /// <summary>Graph column left of the Branch / Tag column (Sourcetree's order) instead of right of it.</summary>
-    public bool GraphBeforeRefs { get; init; }
+    /// <summary>
+    /// Branch / Tag column left of the Graph column. Off by default, so the graph comes first (Sourcetree's order). This
+    /// replaced <c>graphBeforeRefs</c>, which is no longer read, so every install moves to the graph-first default once.
+    /// </summary>
+    public bool RefsBeforeGraph { get; init; }
     public bool IgnoreWhitespace { get; init; }
 
     /// <summary>

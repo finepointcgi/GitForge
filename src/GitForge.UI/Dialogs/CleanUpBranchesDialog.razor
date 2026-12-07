@@ -4,7 +4,9 @@
 <MudDialog>
     <DialogContent>
         <p class="gf-small gf-dim">
-            These branches' copies on the remote were deleted, usually after their pull requests merged.
+            @(IncludeNeverPushed
+                ? "These local branches are not on any remote: their copies there were deleted, or they were never pushed."
+                : "These branches' copies on the remote were deleted, usually after their pull requests merged.")
             A branch whose work is already in the branch below is safe to delete, including after a squash or rebase merge.
         </p>
         <MudSelect T="string" Value="_base" ValueChanged="SetBaseAsync" Label="Compare with" Disabled="@_checking"
@@ -47,6 +49,9 @@
 
 @code {
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>Also list local branches that were never pushed, not only those deleted on the remote.</summary>
+    [Parameter] public bool IncludeNeverPushed { get; set; }
 
     private sealed class Row(BranchMergeCheck check, WorktreeInfo? worktree)
     {
@@ -91,7 +96,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _names = W.GoneBranches.Select(b => b.Name).ToList();
+        _names = (IncludeNeverPushed ? W.BranchesNotOnRemote : W.GoneBranches).Select(b => b.Name).ToList();
         if (W.Repo is not { } repo || W.Snapshot is not { } snapshot) return;
 
         var remote = W.DefaultRemote?.Name ?? "origin";

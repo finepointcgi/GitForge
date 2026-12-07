@@ -10,43 +10,28 @@
    .gf-shell) get the same variables. It takes no space in the layout. */
 .gf-theme { display: contents; }
 
-/* Dark: the logo's forest greens, kept near-black so code and diffs stay neutral. Text and dim text are at least
-   13:1 and 7:1 on every surface (WCAG AAA). Keep in sync with GitForgeTheme.PaletteDark. */
+/* Surfaces come from the color theme (GitForgeTheme.Presets) as inline variables on .gf-theme:
+   --gf-bg-0 graph canvas · --gf-bg-1 side panels · --gf-bg-2 toolbar, headers · --gf-bg-3 inputs, chips · --gf-border · --gf-text · --gf-dim ·
+   --gf-menu menus and dropdown lists */
 .gf-theme.dark {
-  --gf-bg-0: #0a120e;     /* graph canvas */
-  --gf-bg-1: #0e1813;     /* side panels */
-  --gf-bg-2: #122019;     /* toolbar, headers */
-  --gf-bg-3: #192b21;     /* inputs, hover */
-  --gf-menu: #15251c;     /* menus and dropdown lists, one step above the dialog they open from */
-  --gf-border: #22382b;
-  --gf-menu-border: #2e4a39;
-  --gf-text: #edf5ef;
-  --gf-dim: #a8bdb0;
-  --gf-hover: rgba(160, 230, 180, .055);
-  --gf-menu-hover: rgba(160, 230, 180, .09);
+  --gf-hover: color-mix(in srgb, var(--gf-text) 6%, transparent);
+  --gf-menu-hover: color-mix(in srgb, var(--gf-text) 9%, transparent);
+  --gf-menu-border: color-mix(in srgb, var(--gf-border), var(--gf-text) 12%);
   --gf-shadow: 0 8px 24px rgba(0, 0, 0, .5);
   color-scheme: dark; /* native controls and scrollbars */
 }
 
 .gf-theme.light {
-  --gf-bg-0: #ffffff;
-  --gf-bg-1: #f6f7f9;
-  --gf-bg-2: #eef0f4;
-  --gf-bg-3: #e4e7ec;
-  --gf-menu: #ffffff;
-  --gf-border: #d9dde4;
-  --gf-menu-border: #d1d9e0;
-  --gf-text: #1c2230;
-  --gf-dim: #5d6677;
-  --gf-hover: rgba(0, 0, 0, .04);
-  --gf-menu-hover: rgba(0, 0, 0, .055);
+  --gf-hover: color-mix(in srgb, var(--gf-text) 5%, transparent);
+  --gf-menu-hover: color-mix(in srgb, var(--gf-text) 6%, transparent);
+  --gf-menu-border: color-mix(in srgb, var(--gf-border), var(--gf-text) 6%);
   --gf-shadow: 0 8px 24px rgba(20, 30, 50, .15);
   color-scheme: light;
 }
 
 .gf-theme {
   --gf-accent: var(--mud-palette-primary);
-  --gf-on-accent: var(--mud-palette-primary-text); /* text on accent fills: dark on GitForge green, white on darker accents */
+  --gf-on-accent: var(--mud-palette-primary-text); /* text on accent fills: dark on the bright dark-mode accents, white on darker ones */
   --gf-selected: color-mix(in srgb, var(--gf-accent) 20%, transparent);
   --gf-add: #3fb950;
   --gf-del: #f85149;
@@ -104,11 +89,26 @@ kbd { font-family: var(--gf-mono); font-size: 10.5px; padding: 1px 5px; border: 
 .gf-palette-launch { display: flex; align-items: center; gap: 8px; width: 240px; height: 32px; padding: 0 8px; margin-right: 6px; border: 1px solid var(--gf-border); border-radius: var(--gf-radius); background: var(--gf-bg-1); color: var(--gf-dim); font: inherit; cursor: pointer; }
 .gf-palette-launch span { flex: 1; text-align: left; }
 .gf-palette-launch:hover { border-color: var(--gf-accent); }
+
+/*
+ * Narrow windows: toolbar buttons move into the More menu by tier (3 first, then 2, then 1); Pull, Push, Branch, the
+ * command search, and Settings always stay. Each More item carries gf-more-N and shows only while tier N is hidden.
+ */
+@media (width > 1300px) { .gf-more-menu, .gf-more-3 { display: none !important; } }
+@media (width > 1180px) { .gf-more-2, .gf-more-badge { display: none !important; } }
+@media (width > 960px) { .gf-more-1 { display: none !important; } }
+@media (width <= 1300px) { .gf-tier-3 { display: none !important; } }
+@media (width <= 1180px) { .gf-tier-2 { display: none !important; } }
+@media (width <= 960px) {
+  .gf-tier-1 { display: none !important; }
+  .gf-palette-launch { width: auto; }
+  .gf-palette-launch span, .gf-palette-launch kbd { display: none; }
+}
 .gf-busy-bar { flex: none; }
 .gf-banner { display: flex; align-items: center; gap: 8px; padding: 6px 12px; flex: none; background: color-mix(in srgb, var(--gf-mod) 18%, var(--gf-bg-1)); border-bottom: 1px solid var(--gf-border); }
 
 /* ---------- Three-pane body ---------- */
-.gf-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--gf-left-w, 250px) 4px minmax(0, 1fr) 4px min(var(--gf-right-w, clamp(380px, 32vw, 640px)), 60%); }
+.gf-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--gf-left-w, 250px) 4px minmax(0, 1fr) 4px min(var(--gf-right-w, clamp(420px, 36vw, 720px)), 60%); }
 .gf-body.no-repo { grid-template-columns: var(--gf-left-w, 250px) 4px minmax(0, 1fr); }
 .gf-left { min-height: 0; overflow: auto; background: var(--gf-bg-1); }
 .gf-center { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--gf-bg-0); }
@@ -125,6 +125,23 @@ kbd { font-family: var(--gf-mono); font-size: 10.5px; padding: 1px 5px; border: 
 .gf-update-error { color: var(--gf-del); }
 .gf-settings-section { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--gf-border); }
 
+/* Color theme picker (Settings). Each card draws a tiny app from its theme's colors (--p-*); dialogs render outside
+   .gf-shell, so the card chrome uses MudBlazor's palette. */
+.gf-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 2px 0 4px; }
+.gf-theme-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 5px 5px 6px; border: 1px solid var(--mud-palette-lines-default); border-radius: 8px; background: transparent; color: var(--mud-palette-text-primary); font: inherit; font-size: 12px; cursor: pointer; text-align: center; }
+.gf-theme-card:hover { border-color: var(--mud-palette-text-secondary); }
+.gf-theme-card:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 2px; }
+.gf-theme-card.selected { border-color: var(--p-accent); box-shadow: 0 0 0 1px var(--p-accent); }
+.gf-theme-card.selected .gf-theme-name { font-weight: 700; }
+.gf-theme-preview { display: grid; width: 100%; grid-template-columns: 30% 1fr; grid-template-rows: 9px 1fr; height: 52px; overflow: hidden; border: 1px solid var(--p-border); border-radius: 5px; background: var(--p-canvas); }
+.gf-theme-preview-bar { grid-column: 1 / -1; background: var(--p-header); border-bottom: 1px solid var(--p-border); }
+.gf-theme-preview-side { background: var(--p-panel); border-right: 1px solid var(--p-border); }
+.gf-theme-preview-main { display: flex; flex-direction: column; justify-content: center; gap: 5px; padding: 0 7px; }
+.gf-theme-preview-main > span { display: block; height: 4px; border-radius: 2px; }
+.gf-theme-preview-main .accent { width: 55%; height: 6px; background: var(--p-accent); }
+.gf-theme-preview-main .text { width: 80%; background: var(--p-text); }
+.gf-theme-preview-main .dim { width: 60%; background: var(--p-dim); }
+
 .gf-splitter { background: var(--gf-border); position: relative; z-index: 2; touch-action: none; }
 .gf-splitter-x { cursor: col-resize; width: 4px; }
 .gf-splitter-y { cursor: row-resize; height: 4px; }
@@ -134,19 +151,23 @@ kbd { font-family: var(--gf-mono); font-size: 10.5px; padding: 1px 5px; border: 
 .gf-pane-toolbar { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 2px 10px; border-bottom: 1px solid var(--gf-border); flex: none; background: var(--gf-bg-1); }
 
 /* ---------- Left panel ---------- */
-.gf-left-inner { padding: 0 0 16px; }
+.gf-left-inner { padding: 0 0 20px; }
 /* The filter stays at the top of the sidebar while the branch lists scroll under it. */
-.gf-left-filter-bar { position: sticky; top: 0; z-index: 2; padding: 8px 10px; background: var(--gf-bg-1); }
+.gf-left-filter-bar { position: sticky; top: 0; z-index: 2; padding: 10px 12px; background: var(--gf-bg-1); }
 .gf-left-filter { display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--gf-border); border-radius: var(--gf-radius); background: var(--gf-bg-0); }
-.gf-side-section { margin-bottom: 4px; }
-.gf-side-title { display: flex; align-items: center; gap: 4px; width: 100%; padding: 6px 10px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--gf-dim); }
+/* Sections are separated by a hairline and whitespace; an open section gets extra room below its rows. */
+.gf-side-section { padding: 4px 0; }
+.gf-side-section.open { padding-bottom: 12px; }
+.gf-side-section + .gf-side-section { border-top: 1px solid color-mix(in srgb, var(--gf-border) 55%, transparent); }
+.gf-side-title { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 12px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--gf-dim); }
 .gf-side-toggle { border: 0; background: transparent; cursor: pointer; font-family: inherit; text-align: left; }
 .gf-side-toggle:hover { color: var(--gf-text); }
-.gf-side-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 0 14px 4px; }
-.gf-folder { display: flex; align-items: center; gap: 4px; width: 100%; height: 26px; padding: 0 10px 0 14px; border: 0; background: transparent; color: var(--gf-dim); font: inherit; cursor: pointer; text-align: left; }
+.gf-side-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 0 14px 6px 32px; }
+.gf-side-section .gf-empty { padding: 4px 14px 4px 32px; text-align: left; }
+.gf-folder { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 10px 0 14px; border: 0; background: transparent; color: var(--gf-dim); font: inherit; cursor: pointer; text-align: left; }
 .gf-folder:hover { background: var(--gf-hover); color: var(--gf-text); }
 .gf-folder.nested { padding-left: 34px; }
-.gf-ref-row { display: flex; align-items: center; gap: 7px; height: 26px; width: 100%; padding: 0 8px 0 18px; cursor: pointer; white-space: nowrap; user-select: none; }
+.gf-ref-row { display: flex; align-items: center; gap: 8px; height: 28px; width: 100%; padding: 0 10px 0 18px; cursor: pointer; white-space: nowrap; user-select: none; }
 .gf-ref-row.nested { padding-left: 38px; }
 .gf-ref-row.nested2 { padding-left: 58px; }
 .gf-ref-row:hover { background: var(--gf-hover); }
@@ -157,7 +178,7 @@ kbd { font-family: var(--gf-mono); font-size: 10.5px; padding: 1px 5px; border: 
 .gf-eye { display: none; align-items: center; padding: 0 2px; border: 0; background: transparent; color: var(--gf-dim); cursor: pointer; }
 .gf-ref-row:hover .gf-eye, .gf-ref-row.hidden-ref .gf-eye { display: inline-flex; }
 .gf-eye:hover { color: var(--gf-text); }
-.gf-left-footer { padding: 10px 12px; border-top: 1px solid var(--gf-border); margin-top: 8px; }
+.gf-left-footer { padding: 12px 14px; border-top: 1px solid var(--gf-border); margin-top: 4px; }
 .gf-left .mud-menu, .gf-scroll .mud-menu { display: block; width: 100%; }
 .gf-left .mud-menu-activator, .gf-scroll .mud-menu-activator { display: block; width: 100%; }
 
@@ -167,7 +188,7 @@ kbd { font-family: var(--gf-mono); font-size: 10.5px; padding: 1px 5px; border: 
 .gf-graph-grid { display: grid; grid-template-columns: var(--gf-cols); align-items: center; column-gap: 10px; padding: 0 10px 0 8px; }
 .gf-graph-head { height: 26px; flex: none; border-bottom: 1px solid var(--gf-border); background: var(--gf-bg-1); }
 .gf-head-cell { position: relative; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--gf-dim); white-space: nowrap; overflow: visible; }
-.gf-col-ref.gf-head-cell { text-align: right; padding-right: 8px; }
+.gf-col-ref.gf-head-cell { text-align: right; padding-right: 8px; overflow: visible; } /* keep the border handle (divider) outside the cell visible */
 .gf-graphview.graph-first .gf-col-ref { justify-content: flex-start; }
 .gf-graphview.graph-first .gf-col-ref.gf-head-cell { text-align: left; padding-right: 0; }
 .gf-graph-host { display: flex; flex-direction: column; height: 100%; min-height: 0; }
@@ -220,7 +241,14 @@ body.gf-col-resizing, body.gf-col-resizing * { cursor: col-resize !important; us
 .gf-panel.focused { box-shadow: inset 0 2px 0 var(--gf-accent); }
 .gf-panel-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--gf-border); flex: none; flex-wrap: wrap; }
 .gf-branch-chip { padding: 1px 7px; border-radius: 4px; background: var(--gf-bg-3); font-weight: 600; }
-.gf-panel-lists { flex: 1; min-height: 120px; overflow: auto; }
+/*
+ * Conflicts, unstaged, and staged files share the pane and each list scrolls on its own, so a long unstaged list never
+ * pushes the staged one out of view. A short list takes only the room it needs; the others split the rest.
+ */
+.gf-panel-lists { flex: 1; min-height: 120px; display: flex; flex-direction: column; overflow: hidden; }
+.gf-panel-lists > .gf-file-group { flex: 1 1 0; min-height: 88px; max-height: max-content; }
+.gf-panel-lists > .gf-file-group + .gf-file-group { border-top: 1px solid var(--gf-border); }
+.gf-panel-lists .gf-list { flex: 1; min-height: 0; overflow: auto; }
 .gf-panel-files { flex: 1; min-height: 0; }
 .gf-btn { height: 24px; padding: 0 10px; border-radius: 5px; border: 1px solid var(--gf-border); background: var(--gf-bg-3); color: var(--gf-text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .gf-btn:hover { border-color: var(--gf-accent); }

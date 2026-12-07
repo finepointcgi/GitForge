@@ -13,7 +13,7 @@
           draggable="@(branch is null ? "false" : "true")" @ondragstart="@(() => DragStart(branch))" @ondragend="W.EndBranchDrag"
           @ondragenter="@(() => _dropOn = branch is not null && BranchDragDrop.CanDrop(W.DraggedBranch, branch))" @ondragleave="@(() => _dropOn = false)"
           @ondragover:preventDefault="true" @ondrop:preventDefault="true" @ondrop="@(() => DropAsync(branch))"
-          @ondblclick="@(() => branch is null ? Task.CompletedTask : W.CheckoutBranchAsync(branch))" @ondblclick:stopPropagation="@(branch is not null)">
+          @ondblclick="@(() => branch is null ? Task.CompletedTask : BranchCheckout.CheckoutAsync(W, Dialogs, branch))" @ondblclick:stopPropagation="@(branch is not null)">
         @if (first.Current)
         {
             <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" Class="gf-refpill-icon" />

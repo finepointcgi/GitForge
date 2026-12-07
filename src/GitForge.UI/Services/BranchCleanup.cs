@@ -39,6 +39,22 @@ public static class BranchCleanup
         return list;
     }
 
+    /// <summary>
+    /// Local branches with no copy on any remote, other than the current branch: ones whose upstream was deleted, and ones
+    /// that never had an upstream and whose name no remote has (never pushed). A never-pushed trunk (main, master, develop,
+    /// trunk) is left out, since the others are compared with it.
+    /// </summary>
+    public static IReadOnlyList<BranchHead> NotOnRemote(RepositorySnapshot snapshot)
+    {
+        var onRemote = snapshot.RemoteBranches
+            .Where(r => r.RemoteName is { } remote && r.Name.StartsWith(remote + "/", StringComparison.Ordinal))
+            .Select(r => r.Name[(r.RemoteName!.Length + 1)..])
+            .ToHashSet(StringComparer.Ordinal);
+        return snapshot.LocalBranches
+            .Where(b => !b.IsCurrent && (b.IsUpstreamGone || (!b.HasUpstream && !onRemote.Contains(b.Name) && !Trunks.Contains(b.Name))))
+            .ToList();
+    }
+
     /// <summary>The branch a remote's HEAD points to ("origin/main"), from <c>git symbolic-ref refs/remotes/&lt;remote&gt;/HEAD</c> output.</summary>
     public static string? RemoteDefault(string symbolicRefOutput)
     {

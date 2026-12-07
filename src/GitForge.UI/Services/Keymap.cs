@@ -48,6 +48,7 @@ public static class Keymap
 
         new("branch.new", "Branches and commits", "New branch", ["Ctrl+B"]),
         new("branch.cleanup", "Branches and commits", "Clean up branches deleted on the remote", []),
+        new("branch.prunelocal", "Branches and commits", "Prune local branches not on the remote (deleted there or never pushed)", []),
         new("branch.merge", "Branches and commits", "Merge a branch into the current branch (pick it in the palette)", []),
         new("branch.rebase", "Branches and commits", "Rebase the current branch onto another (pick it in the palette)", []),
         new("commit.cherrypick", "Branches and commits", "Cherry-pick the selected commit", []),
@@ -55,6 +56,7 @@ public static class Keymap
         new("commit.tag", "Branches and commits", "Tag the selected commit", []),
         new("commit.patch", "Branches and commits", "Save the selected commits as patches", []),
         new("worktree.add", "Branches and commits", "New worktree (check out a branch in another folder)", []),
+        new("worktree.prune", "Branches and commits", "Prune stale worktrees (forget ones whose folders were deleted)", []),
 
         new("bisect.good", "Bisect", "Mark the commit being tested good", []),
         new("bisect.bad", "Bisect", "Mark the commit being tested bad", []),
