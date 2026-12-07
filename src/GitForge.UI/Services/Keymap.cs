@@ -79,8 +79,8 @@ public static class Keymap
         new("nav.top", "Navigation", "First item", ["g g"]),
         new("nav.bottom", "Navigation", "Last item", ["Shift+G"]),
         new("nav.open", "Navigation", "Open the item (graph → commit panel → diff)", ["Enter"]),
-        new("select.down", "Navigation", "Extend the commit selection down", ["Shift+↓", "Shift+J"]),
-        new("select.up", "Navigation", "Extend the commit selection up", ["Shift+↑", "Shift+K"]),
+        new("select.down", "Navigation", "Extend the selection down (commits, or files to stage)", ["Shift+↓", "Shift+J"]),
+        new("select.up", "Navigation", "Extend the selection up (commits, or files to stage)", ["Shift+↑", "Shift+K"]),
         new("pane.prev", "Navigation", "Focus the graph", ["h"]),
         new("pane.next", "Navigation", "Focus the commit panel", ["l"]),
 

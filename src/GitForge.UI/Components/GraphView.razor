@@ -319,11 +319,9 @@
 
     private Task SelectWip(int index) => Select(index);
 
-    private async Task CheckoutAt(IReadOnlyList<RefLabel>? labels)
-    {
-        var local = labels?.FirstOrDefault(l => l.Kind == RefKind.LocalBranch && !l.IsCurrent);
-        if (local is not null) await W.CheckoutAsync(local.Name);
-    }
+    /// <summary>Double-click on a commit row checks out a branch there (a double-click on a branch label checks out that one).</summary>
+    private Task CheckoutAt(IReadOnlyList<RefLabel>? labels) =>
+        W.Snapshot is { } s && BranchCheckout.AtCommit(labels, s) is { } branch ? W.CheckoutBranchAsync(branch) : Task.CompletedTask;
 
     private void ScanLanes()
     {

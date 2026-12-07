@@ -6,10 +6,12 @@
         <span class="gf-spacer"></span>
         @HeaderActions
     </div>
-    <div class="gf-list">
+    <div class="gf-list @(Picking ? "picking" : null)">
         @foreach (var f in Files)
         {
-            <div class="gf-file-row @(IsSelected(f) ? "selected" : null)" @onclick="@(() => OnSelect.InvokeAsync(f))"
+            var picked = Picking ? IsPicked!(f) : IsCurrent(f);
+            var many = picked && PickedCount > 1;
+            <div class="gf-file-row @(picked ? "selected" : null) @(IsCurrent(f) ? "current" : null)" @onclick="@(e => OnSelect.InvokeAsync((f, e)))"
                  @oncontextmenu="@(e => OnContextMenu.InvokeAsync((e, f)))" @oncontextmenu:preventDefault="true"
                  title="@(f.OldPath is null ? f.Path : $"{f.OldPath} → {f.Path}")">
                 <StatusGlyph Kind="f.Kind" />
@@ -18,12 +20,12 @@
                 <span class="gf-row-actions">
                     @if (f.Area == StagingArea.Unstaged && f.Kind != FileChangeKind.Conflicted)
                     {
-                        <button class="gf-icon-button" title="Stage (s)" @onclick:stopPropagation="true" @onclick="@(() => OnStage.InvokeAsync(f))">+</button>
-                        <button class="gf-icon-button danger" title="Discard (d)" @onclick:stopPropagation="true" @onclick="@(() => OnDiscard.InvokeAsync(f))">⟲</button>
+                        <button class="gf-icon-button" title="@(many ? $"Stage the {PickedCount} selected files (s)" : "Stage (s)")" @onclick:stopPropagation="true" @onclick="@(() => OnStage.InvokeAsync(f))">+</button>
+                        <button class="gf-icon-button danger" title="@(many ? $"Discard the {PickedCount} selected files (d)" : "Discard (d)")" @onclick:stopPropagation="true" @onclick="@(() => OnDiscard.InvokeAsync(f))">⟲</button>
                     }
                     else if (f.Area == StagingArea.Staged)
                     {
-                        <button class="gf-icon-button" title="Unstage (u)" @onclick:stopPropagation="true" @onclick="@(() => OnUnstage.InvokeAsync(f))">−</button>
+                        <button class="gf-icon-button" title="@(many ? $"Unstage the {PickedCount} selected files (u)" : "Unstage (u)")" @onclick:stopPropagation="true" @onclick="@(() => OnUnstage.InvokeAsync(f))">−</button>
                     }
                 </span>
             </div>
@@ -38,10 +40,25 @@
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
     [Parameter, EditorRequired] public IReadOnlyList<FileStatusEntry> Files { get; set; } = [];
+
+    /// <summary>The file whose diff is open.</summary>
     [Parameter] public FileStatusEntry? Selected { get; set; }
+
+    /// <summary>
+    /// Whether a file is picked, for lists that allow picking several (Ctrl+click, Shift+click). While any are picked they
+    /// are highlighted and the open file is marked; otherwise only the open file is highlighted.
+    /// </summary>
+    [Parameter] public Func<FileStatusEntry, bool>? IsPicked { get; set; }
+
+    /// <summary>How many files of this list are picked; row buttons act on all of them when their row is one.</summary>
+    [Parameter] public int PickedCount { get; set; }
+
     [Parameter] public string EmptyText { get; set; } = "Nothing here";
     [Parameter] public RenderFragment? HeaderActions { get; set; }
-    [Parameter] public EventCallback<FileStatusEntry> OnSelect { get; set; }
+
+    /// <summary>A click on a row, with its modifier keys.</summary>
+    [Parameter] public EventCallback<(FileStatusEntry File, MouseEventArgs Mouse)> OnSelect { get; set; }
+
     [Parameter] public EventCallback<FileStatusEntry> OnStage { get; set; }
     [Parameter] public EventCallback<FileStatusEntry> OnUnstage { get; set; }
     [Parameter] public EventCallback<FileStatusEntry> OnDiscard { get; set; }
@@ -49,5 +66,7 @@
     /// <summary>Right-click on a row (the host shows <see cref="FileContextMenu"/>).</summary>
     [Parameter] public EventCallback<(MouseEventArgs Mouse, FileStatusEntry File)> OnContextMenu { get; set; }
 
-    private bool IsSelected(FileStatusEntry f) => Selected is not null && Selected.Path == f.Path && Selected.Area == f.Area && Selected.Kind == f.Kind;
+    private bool Picking => IsPicked is not null && PickedCount > 0;
+
+    private bool IsCurrent(FileStatusEntry f) => Selected is not null && Selected.Path == f.Path && Selected.Area == f.Area && Selected.Kind == f.Kind;
 }

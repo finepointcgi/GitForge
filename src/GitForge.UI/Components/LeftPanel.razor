@@ -44,11 +44,11 @@
                         <MudMenu ActivationEvent="@MouseEvent.RightClick" PositionAtCursor="true" Dense="true" FullWidth="true">
                             <ActivatorContent Context="menu">
                                 <div class="gf-ref-row @(b.IsCurrent ? "current" : null) @(hidden ? "hidden-ref" : null) @(group.Key is null ? null : "nested") @(W.SoloRef == b.CanonicalName ? "solo" : null) @(_dropOn == b.CanonicalName ? "drop-target" : null)"
-                                     title="@((b.UpstreamName is null ? b.CanonicalName : $"{b.CanonicalName} → {b.UpstreamName}{(b.IsUpstreamGone ? " (deleted on the remote)" : null)}") + "\nDrag onto another branch to merge or rebase")"
+                                     title="@((b.UpstreamName is null ? b.CanonicalName : $"{b.CanonicalName} → {b.UpstreamName}{(b.IsUpstreamGone ? " (deleted on the remote)" : null)}") + (b.IsCurrent ? null : "\nDouble-click to check out") + "\nDrag onto another branch to merge or rebase")"
                                      draggable="true" @ondragstart="@(() => W.BeginBranchDrag(b))" @ondragend="W.EndBranchDrag"
                                      @ondragenter="@(() => DragEnter(b))" @ondragleave="@(() => DragLeave(b))"
                                      @ondragover:preventDefault="true" @ondrop:preventDefault="true" @ondrop="@(() => Drop(b))"
-                                     @oncontextmenu="@(e => menu.OpenAsync(e))" @onclick="@(() => Reveal(b.TipSha))" @ondblclick="@(() => Checkout(b))">
+                                     @oncontextmenu="@(e => menu.OpenAsync(e))" @onclick="@(() => Reveal(b.TipSha))" @ondblclick="@(() => W.CheckoutBranchAsync(b))">
                                     <MudIcon Icon="@(b.IsCurrent ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.Computer)" Size="Size.Small" Class="@(b.IsCurrent ? "gf-current-icon" : "gf-dim")" />
                                     <span class="gf-ellipsis gf-grow">@(group.Key is null ? b.Name : b.Name[(group.Key.Length + 1)..])</span>
                                     @if (b.Ahead > 0) { <span class="gf-pill ahead" title="Commits to push">↑@b.Ahead</span> }
@@ -68,7 +68,7 @@
                                 }
                                 else
                                 {
-                                    <MudMenuItem Disabled="@b.IsCurrent" OnClick="@(() => Checkout(b))">Checkout @b.Name</MudMenuItem>
+                                    <MudMenuItem Disabled="@b.IsCurrent" OnClick="@(() => W.CheckoutBranchAsync(b))">Checkout @b.Name</MudMenuItem>
                                     <MudMenuItem Disabled="@b.IsCurrent" OnClick="@(() => NewWorktree(b.Name))">Check out in a new worktree…</MudMenuItem>
                                 }
                                 <MudMenuItem Disabled="@b.IsCurrent" OnClick="@(() => Merge(b.Name))">Merge @b.Name into @W.CurrentBranch</MudMenuItem>
@@ -129,9 +129,9 @@
                                 var hidden = W.HiddenRefs.Contains(b.CanonicalName);
                                 <MudMenu ActivationEvent="@MouseEvent.RightClick" PositionAtCursor="true" Dense="true" FullWidth="true">
                                     <ActivatorContent Context="menu">
-                                        <div class="gf-ref-row @(group.Key is null ? "nested" : "nested2") @(hidden ? "hidden-ref" : null) @(W.SoloRef == b.CanonicalName ? "solo" : null)" title="@(b.CanonicalName + "\nDrag onto a local branch to merge")"
+                                        <div class="gf-ref-row @(group.Key is null ? "nested" : "nested2") @(hidden ? "hidden-ref" : null) @(W.SoloRef == b.CanonicalName ? "solo" : null)" title="@(b.CanonicalName + (BranchCheckout.IsCheckedOut(b, W.Snapshot?.HeadBranch) ? null : "\nDouble-click to check out") + "\nDrag onto a local branch to merge")"
                                              draggable="true" @ondragstart="@(() => W.BeginBranchDrag(b))" @ondragend="W.EndBranchDrag"
-                                             @oncontextmenu="@(e => menu.OpenAsync(e))" @onclick="@(() => Reveal(b.TipSha))" @ondblclick="@(() => CheckoutRemote(b))">
+                                             @oncontextmenu="@(e => menu.OpenAsync(e))" @onclick="@(() => Reveal(b.TipSha))" @ondblclick="@(() => W.CheckoutBranchAsync(b))">
                                             <MudIcon Icon="@Icons.Material.Outlined.Cloud" Size="Size.Small" Class="gf-dim" />
                                             <span class="gf-ellipsis gf-grow">@b.Name[(group.Key is null ? prefix : prefix + group.Key.Length + 1)..]</span>
                                             <button class="gf-eye" title="@(hidden ? "Show in graph" : "Hide from graph")" aria-label="@(hidden ? "Show branch" : "Hide branch")"
@@ -141,7 +141,7 @@
                                         </div>
                                     </ActivatorContent>
                                     <ChildContent>
-                                        <MudMenuItem OnClick="@(() => CheckoutRemote(b))">Checkout as local branch</MudMenuItem>
+                                        <MudMenuItem OnClick="@(() => W.CheckoutBranchAsync(b))">Checkout as local branch</MudMenuItem>
                                         <MudMenuItem OnClick="@(() => Merge(b.Name))">Merge into @W.CurrentBranch</MudMenuItem>
                                         <MudMenuItem OnClick="@(() => Rebase(b.Name))">Rebase @W.CurrentBranch onto this</MudMenuItem>
                                         <MudDivider />
@@ -510,11 +510,6 @@
         return BranchDragDrop.DropAsync(W, Dialogs, b);
     }
 
-    private Task Checkout(BranchHead b) =>
-        b.IsCurrent ? Task.CompletedTask
-        : W.WorktreeHolding(b.Name) is { } held ? W.OpenAsync(held.Path) // git won't check a branch out twice; go to where it is
-        : W.CheckoutAsync(b.Name);
-
     private async Task NewWorktree(string branch)
     {
         var parameters = new DialogParameters<WorktreeDialog> { { d => d.Branch, branch } };
@@ -544,15 +539,6 @@
         {
             await W.RemoveSubmoduleAsync(row.Path);
         }
-    }
-
-    private Task CheckoutRemote(BranchHead b)
-    {
-        var local = b.Name[(b.RemoteName!.Length + 1)..];
-        var existing = W.Snapshot?.LocalBranches.FirstOrDefault(l => l.Name == local);
-        return existing is not null
-            ? Checkout(existing)
-            : W.RunAsync($"Checking out {local}", (r, _) => r.Branches.CheckoutRemoteBranchAsync(b.Name, local), $"Created {local} tracking {b.Name}");
     }
 
     private async Task Merge(string branch)

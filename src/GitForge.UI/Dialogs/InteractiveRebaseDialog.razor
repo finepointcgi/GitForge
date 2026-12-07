@@ -21,12 +21,13 @@
                     <div class="gf-rebase-row @ActionCss(item.Action) @(_dragIndex == index ? "dragging" : null)" role="listitem" draggable="true" tabindex="0"
                          @ondragstart="@(() => _dragIndex = index)" @ondragover:preventDefault="true" @ondrop="@(() => Drop(index))" @onkeydown="@(e => OnRowKey(e, index))">
                         <span class="gf-drag-handle" aria-hidden="true">⋮⋮</span>
-                        <select class="gf-select" value="@item.Action" @onchange="@(e => SetAction(index, e.Value?.ToString()))" aria-label="Action">
+                        <MudSelect T="RebaseAction" Value="item.Action" ValueChanged="@(a => SetAction(index, a))" ToStringFunc="@(a => a.ToString().ToLowerInvariant())"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="gf-select-compact gf-rebase-action" aria-label="Action">
                             @foreach (var a in Enum.GetValues<RebaseAction>())
                             {
-                                <option value="@a">@a.ToString().ToLowerInvariant()</option>
+                                <MudSelectItem T="RebaseAction" Value="a">@a.ToString().ToLowerInvariant()</MudSelectItem>
                             }
-                        </select>
+                        </MudSelect>
                         <span class="gf-mono gf-dim">@item.ShortSha</span>
                         @if (item.Action == RebaseAction.Reword)
                         {
@@ -78,10 +79,8 @@
 
     private static string ActionCss(RebaseAction a) => a.ToString().ToLowerInvariant();
 
-    private void SetAction(int i, string? value)
-    {
-        if (Enum.TryParse<RebaseAction>(value, out var a)) _plan![i] = _plan[i] with { Action = a, NewMessage = a == RebaseAction.Reword ? _plan[i].NewMessage ?? _plan[i].Subject : null };
-    }
+    private void SetAction(int i, RebaseAction a) =>
+        _plan![i] = _plan[i] with { Action = a, NewMessage = a == RebaseAction.Reword ? _plan[i].NewMessage ?? _plan[i].Subject : null };
 
     private void SetMessage(int i, string? value) => _plan![i] = _plan[i] with { NewMessage = value };
 

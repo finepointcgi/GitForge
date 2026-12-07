@@ -10,12 +10,15 @@
 @inject IPlatformShell Shell
 
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_dark" />
+
+@* Menus, dropdown lists, and dialogs render in these providers, outside .gf-shell; the wrapper gives them the shell's colors. *@
+<div class="gf-theme @(_dark ? "dark" : "light")">
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
 
 <CascadingValue Value="_dark" Name="IsDark">
-<div class="gf-shell @(_dark ? "dark" : "light")">
+<div class="gf-shell">
     <RepoTabs />
     <Toolbar Dark="_dark" />
 
@@ -121,6 +124,7 @@
     </footer>
 </div>
 </CascadingValue>
+</div>
 
 @code {
     private MudThemeProvider? _themeProvider;

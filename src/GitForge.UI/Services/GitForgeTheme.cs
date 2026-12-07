@@ -12,7 +12,7 @@ namespace GitForge.UI.Services;
 
 /// <summary>
 /// Dense, high-contrast developer theme with the forest greens of the GitForge logo in dark mode. Only the accent
-/// color is user-configurable; dark-mode surfaces must match <c>.gf-shell.dark</c> in gitforge.css.
+/// color is user-configurable; dark-mode surfaces must match <c>.gf-theme.dark</c> in gitforge.css.
 /// </summary>
 public static class GitForgeTheme
 {

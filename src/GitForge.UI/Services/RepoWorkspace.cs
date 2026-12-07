@@ -987,6 +987,26 @@ public sealed partial class RepoWorkspace : IAsyncDisposable
     public Task CheckoutAsync(string target) =>
         RunUndoableAsync($"Checking out {target}", r => UndoableOperations.CheckoutAsync(r, target));
 
+    /// <summary>
+    /// Checks out a branch picked in the sidebar, the graph, or a menu. A local branch that another worktree has checked out
+    /// opens that worktree instead (git won't check a branch out twice). A remote branch checks out the local branch of the
+    /// same name, created to track it when there is none.
+    /// </summary>
+    public Task CheckoutBranchAsync(BranchHead branch)
+    {
+        if (branch.IsRemote)
+        {
+            var name = BranchCheckout.LocalName(branch);
+            return Snapshot?.LocalBranches.FirstOrDefault(b => b.Name == name) is { } existing
+                ? CheckoutBranchAsync(existing)
+                : RunAsync($"Checking out {name}", (r, _) => r.Branches.CheckoutRemoteBranchAsync(branch.Name, name), $"Created {name} tracking {branch.Name}");
+        }
+
+        return branch.IsCurrent ? Task.CompletedTask
+            : WorktreeHolding(branch.Name) is { } held ? OpenAsync(held.Path)
+            : CheckoutAsync(branch.Name);
+    }
+
     public Task FetchAsync() => RunAsync("Fetching", (r, p) => r.Remotes.FetchAsync(new FetchRequest(), p), "Fetch complete");
 
     public Task PullAsync(PullMode mode = PullMode.MergeIfNeeded) => RunAsync("Pulling", (r, p) => r.Remotes.PullAsync(

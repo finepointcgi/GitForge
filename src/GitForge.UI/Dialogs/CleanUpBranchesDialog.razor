@@ -7,15 +7,13 @@
             These branches' copies on the remote were deleted, usually after their pull requests merged.
             A branch whose work is already in the branch below is safe to delete, including after a squash or rebase merge.
         </p>
-        <div class="gf-dialog-row">
-            <label class="gf-small" for="gf-cleanup-base">Compare with</label>
-            <select id="gf-cleanup-base" class="gf-select" value="@_base" disabled="@_checking" @onchange="SetBaseAsync">
-                @foreach (var b in _bases)
-                {
-                    <option value="@b">@b</option>
-                }
-            </select>
-        </div>
+        <MudSelect T="string" Value="_base" ValueChanged="SetBaseAsync" Label="Compare with" Disabled="@_checking"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="gf-cleanup-base">
+            @foreach (var b in _bases)
+            {
+                <MudSelectItem T="string" Value="@b">@b</MudSelectItem>
+            }
+        </MudSelect>
         @if (_checking)
         {
             <div class="gf-cleanup-status gf-dim gf-small">
@@ -41,8 +39,9 @@
         }
     </DialogContent>
     <DialogActions>
-        <MudButton OnClick="@(() => Dialog.Cancel())">Cancel</MudButton>
-        <MudButton Color="@(Risky ? Color.Error : Color.Primary)" Variant="Variant.Filled" Disabled="@(_checking || Chosen.Count == 0)" OnClick="DeleteAsync">@ActionLabel</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="@(() => Dialog.Cancel())">Cancel</MudButton>
+        <MudButton Color="@(Risky ? Color.Error : Color.Primary)" Variant="Variant.Filled" DropShadow="false" StartIcon="@Icons.Material.Outlined.DeleteSweep"
+                   Disabled="@(_checking || Chosen.Count == 0)" OnClick="DeleteAsync">@ActionLabel</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -103,9 +102,10 @@
         await CheckAsync();
     }
 
-    private async Task SetBaseAsync(ChangeEventArgs e)
+    private async Task SetBaseAsync(string? value)
     {
-        _base = e.Value?.ToString() ?? _base;
+        if (string.IsNullOrEmpty(value) || value == _base) return;
+        _base = value;
         await CheckAsync();
     }
 

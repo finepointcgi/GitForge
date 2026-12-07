@@ -2,16 +2,18 @@
 @inject IDialogService Dialogs
 
 @* Branch/tag labels for one commit. A local branch and its same-named remote branch at the same commit share one pill.
-   Branch pills can be dragged onto another branch (pill or sidebar row) to merge or rebase; local branch pills accept drops. *@
+   Branch pills can be dragged onto another branch (pill or sidebar row) to merge or rebase; local branch pills accept drops.
+   Double-clicking a branch pill checks out that branch (the row's own double-click picks one for the commit). *@
 @if (_pills.Count > 0)
 {
     var first = _pills[0];
     var branch = BranchOf(first);
     <span class="gf-refpill @(first.Current ? "current" : null) @(first.IsTag ? "tag" : null) @(_dropOn ? "drop-target" : null)" style="--gf-lane:@LaneColor"
-          title="@(branch is null ? first.Tooltip : first.Tooltip + (branch.IsRemote ? "\nDrag onto a local branch to merge" : "\nDrag onto another branch to merge or rebase"))"
+          title="@(branch is null ? first.Tooltip : first.Tooltip + (BranchCheckout.IsCheckedOut(branch, W.Snapshot?.HeadBranch) ? null : "\nDouble-click to check out") + (branch.IsRemote ? "\nDrag onto a local branch to merge" : "\nDrag onto another branch to merge or rebase"))"
           draggable="@(branch is null ? "false" : "true")" @ondragstart="@(() => DragStart(branch))" @ondragend="W.EndBranchDrag"
           @ondragenter="@(() => _dropOn = branch is not null && BranchDragDrop.CanDrop(W.DraggedBranch, branch))" @ondragleave="@(() => _dropOn = false)"
-          @ondragover:preventDefault="true" @ondrop:preventDefault="true" @ondrop="@(() => DropAsync(branch))">
+          @ondragover:preventDefault="true" @ondrop:preventDefault="true" @ondrop="@(() => DropAsync(branch))"
+          @ondblclick="@(() => branch is null ? Task.CompletedTask : W.CheckoutBranchAsync(branch))" @ondblclick:stopPropagation="@(branch is not null)">
         @if (first.Current)
         {
             <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" Class="gf-refpill-icon" />
