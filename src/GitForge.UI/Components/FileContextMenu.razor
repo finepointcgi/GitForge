@@ -7,7 +7,22 @@
 <MudMenu @ref="_menu" PositionAtCursor="true" Dense="true" Class="gf-context-host">
     <ActivatorContent></ActivatorContent>
     <ChildContent>
-        @if (_target is { } t)
+        @if (_many is { Count: > 1 } many)
+        {
+            @if (many[0].Area == StagingArea.Unstaged)
+            {
+                <MudMenuItem Icon="@Icons.Material.Outlined.Add" OnClick="@(() => OnStage.InvokeAsync(many))">Stage @many.Count files</MudMenuItem>
+                <MudMenuItem Icon="@Icons.Material.Outlined.SettingsBackupRestore" OnClick="@(() => OnDiscard.InvokeAsync(many))"><span class="gf-danger">Discard changes to @many.Count files…</span></MudMenuItem>
+            }
+            else
+            {
+                <MudMenuItem Icon="@Icons.Material.Outlined.Remove" OnClick="@(() => OnUnstage.InvokeAsync(many))">Unstage @many.Count files</MudMenuItem>
+            }
+            <MudDivider />
+            <MudMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="@(() => CopyPaths(many, full: false))">Copy paths</MudMenuItem>
+            <MudMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="@(() => CopyPaths(many, full: true))">Copy full paths</MudMenuItem>
+        }
+        else if (_target is { } t)
         {
             var submodule = W.SubmoduleAt(t.Path);
             var inWorkingCopy = t.Kind != FileChangeKind.Deleted && W.Repo is { } repo && File.Exists(System.IO.Path.Combine(repo.WorkingDirectory, t.Path));
@@ -81,13 +96,41 @@
 @code {
     private MudMenu? _menu;
     private FileMenuTarget? _target;
+    private IReadOnlyList<FileStatusEntry>? _many;
+
+    /// <summary>Stages the picked working-copy files (the menu for several files).</summary>
+    [Parameter] public EventCallback<IReadOnlyCollection<FileStatusEntry>> OnStage { get; set; }
+
+    /// <summary>Unstages the picked files (the menu for several files).</summary>
+    [Parameter] public EventCallback<IReadOnlyCollection<FileStatusEntry>> OnUnstage { get; set; }
+
+    /// <summary>Discards the picked files' changes, asking first (the menu for several files).</summary>
+    [Parameter] public EventCallback<IReadOnlyCollection<FileStatusEntry>> OnDiscard { get; set; }
 
     /// <summary>Opens the menu at the mouse for <paramref name="target"/>.</summary>
     public async Task OpenAsync(MouseEventArgs e, FileMenuTarget target)
     {
         _target = target;
+        _many = null;
         StateHasChanged();
         if (_menu is not null) await _menu.OpenMenuAsync(e);
+    }
+
+    /// <summary>Opens the menu at the mouse for several working-copy files from one list (all unstaged or all staged).</summary>
+    public async Task OpenManyAsync(MouseEventArgs e, IReadOnlyList<FileStatusEntry> files)
+    {
+        _target = null;
+        _many = files;
+        StateHasChanged();
+        if (_menu is not null) await _menu.OpenMenuAsync(e);
+    }
+
+    private async Task CopyPaths(IReadOnlyList<FileStatusEntry> files, bool full)
+    {
+        var root = W.Repo?.WorkingDirectory;
+        var text = string.Join(Environment.NewLine, files.Select(f => full && root is not null ? System.IO.Path.GetFullPath(System.IO.Path.Combine(root, f.Path)) : f.Path));
+        await JS.InvokeVoidAsync("gitforge.copyText", text);
+        W.Info($"Copied {files.Count} paths");
     }
 
     private static bool CanDiff(FileMenuTarget t) => t.Kind is not (FileChangeKind.Untracked or FileChangeKind.Conflicted);

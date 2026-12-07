@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject RepoWorkspace W
 @inject ShortcutService Shortcuts
+@inject IDialogService Dialogs
 
 <header class="gf-toolbar">
     <div class="gf-crumbs">
@@ -63,7 +64,7 @@
                     <MudDivider />
                     @foreach (var b in s.LocalBranches.Take(40))
                     {
-                        <MudMenuItem Disabled="@b.IsCurrent" OnClick="@(() => W.CheckoutAsync(b.Name))">@(b.IsCurrent ? "✓ " : null)@b.Name</MudMenuItem>
+                        <MudMenuItem Disabled="@b.IsCurrent" OnClick="@(() => BranchCheckout.CheckoutAsync(W, Dialogs, b))">@(b.IsCurrent ? "✓ " : null)@b.Name</MudMenuItem>
                     }
                 </ChildContent>
             </MudMenu>

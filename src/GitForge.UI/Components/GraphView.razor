@@ -2,6 +2,7 @@
 @inject RepoWorkspace W
 @inject ShortcutService Shortcuts
 @inject ISettingsStore SettingsStore
+@inject IDialogService Dialogs
 @inject IJSRuntime JS
 
 @* Column widths live as CSS variables on this host element (set by the header resizers and persisted by gitforge.js);
@@ -319,11 +320,9 @@
 
     private Task SelectWip(int index) => Select(index);
 
-    private async Task CheckoutAt(IReadOnlyList<RefLabel>? labels)
-    {
-        var local = labels?.FirstOrDefault(l => l.Kind == RefKind.LocalBranch && !l.IsCurrent);
-        if (local is not null) await W.CheckoutAsync(local.Name);
-    }
+    /// <summary>Double-click on a commit row checks out a branch there (a double-click on a branch label checks out that one).</summary>
+    private Task CheckoutAt(IReadOnlyList<RefLabel>? labels) =>
+        W.Snapshot is { } s && BranchCheckout.AtCommit(labels, s) is { } branch ? BranchCheckout.CheckoutAsync(W, Dialogs, branch) : Task.CompletedTask;
 
     /// <summary>
     /// The default graph width fits the newest rows (what shows when a repository opens, and where most work happens),

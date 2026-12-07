@@ -33,8 +33,8 @@ public sealed record ThemePreset(string Id, string Name, string DarkAccent, stri
 
 /// <summary>
 /// Dense, high-contrast developer themes. A color theme sets the surfaces and the accent together, so they always match;
-/// a custom accent can replace the theme's own. The shell reads the surfaces as CSS variables from
-/// <see cref="CssVariables"/>, and MudBlazor components (dialogs, menus) read the same colors from <see cref="Create"/>.
+/// a custom accent can replace the theme's own. The shell, menus, and dialogs read the surfaces as CSS variables from
+/// <see cref="CssVariables"/>, and MudBlazor components read the same colors from <see cref="Create"/>.
 /// </summary>
 public static class GitForgeTheme
 {
@@ -91,12 +91,18 @@ public static class GitForgeTheme
         return Create(preset, Accent(preset.Id, customAccent, dark: false), Accent(preset.Id, customAccent, dark: true));
     }
 
-    /// <summary>The shell's surface colors as CSS custom properties; gitforge.css derives hover and selection colors from them.</summary>
+    /// <summary>The theme's surface colors as CSS custom properties; gitforge.css derives hover and selection colors from them.</summary>
     public static string CssVariables(string? colorTheme, bool dark)
     {
         var s = Preset(colorTheme).Surfaces(dark);
-        return $"--gf-bg-0:{s.Canvas};--gf-bg-1:{s.Panel};--gf-bg-2:{s.Header};--gf-bg-3:{s.Input};--gf-border:{s.Border};--gf-text:{s.Text};--gf-dim:{s.Dim};";
+        return $"--gf-bg-0:{s.Canvas};--gf-bg-1:{s.Panel};--gf-bg-2:{s.Header};--gf-bg-3:{s.Input};--gf-border:{s.Border};--gf-text:{s.Text};--gf-dim:{s.Dim};--gf-menu:{MenuSurface(s, dark)};";
     }
+
+    /// <summary>
+    /// Menus and dropdown lists: in dark mode, halfway from the header color to the input color, a step above the dialogs and
+    /// panels they open over; in light mode, the canvas (set off by a ring and a shadow).
+    /// </summary>
+    public static string MenuSurface(ThemeSurfaces s, bool dark) => dark ? Mix(s.Header, s.Input, 0.5) : s.Canvas;
 
     /// <summary>Text color for content drawn on <paramref name="hex"/>: near-black on light colors, white otherwise.</summary>
     public static string ContrastText(string hex) => RelativeLuminance(hex) > 0.4 ? "#0A120E" : "#FFFFFF";

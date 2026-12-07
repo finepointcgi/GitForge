@@ -7,7 +7,7 @@
 @inject IJSRuntime JS
 @inject IPlatformShell Shell
 
-<FileContextMenu @ref="_fileMenu" />
+<FileContextMenu @ref="_fileMenu" OnStage="Stage" OnUnstage="Unstage" OnDiscard="Discard" />
 <div class="gf-panel @(W.PanelFocused ? "focused" : null)" @onclick="@(() => W.PanelFocused = true)">
     @if (W.WipSelected)
     {
@@ -27,18 +27,34 @@
         <div class="gf-panel-lists">
             @if (W.Status.Conflicted.Count > 0)
             {
-                <FileList Title="Conflicts" Files="W.Status.Conflicted" Selected="SelectedFile" OnSelect="Open" OnContextMenu="ShowFileMenu" />
+                <FileList Title="Conflicts" Files="W.Status.Conflicted" Selected="SelectedFile" OnSelect="@(e => OpenOne(e.File))" OnContextMenu="ShowFileMenu" />
             }
-            <FileList Title="Unstaged files" Files="W.Status.Unstaged" Selected="SelectedFile" OnSelect="Open" OnStage="@(f => Stage([f]))" OnDiscard="@(f => Discard([f]))" OnContextMenu="ShowFileMenu" EmptyText="No unstaged changes">
+            @{
+                var unstagedPicked = PickedIn(StagingArea.Unstaged);
+                var stagedPicked = PickedIn(StagingArea.Staged);
+            }
+            <FileList Title="Unstaged files" Files="W.Status.Unstaged" Selected="SelectedFile" IsPicked="IsPicked" PickedCount="unstagedPicked"
+                      OnSelect="@(e => Pick(e.File, e.Mouse, W.Status.Unstaged))" OnStage="@(f => Stage(Targets(f)))" OnDiscard="@(f => Discard(Targets(f)))"
+                      OnContextMenu="ShowFileMenu" EmptyText="No unstaged changes">
                 <HeaderActions>
+                    @if (unstagedPicked > 1)
+                    {
+                        <button class="gf-btn gf-btn-stage" title="Stage the selected files (s)" @onclick="@(() => Stage(Stageable(_picked.In(W.Status.Unstaged))))">Stage @unstagedPicked selected</button>
+                    }
                     @if (W.Status.Unstaged.Count > 0)
                     {
                         <button class="gf-btn gf-btn-stage" @onclick="StageAll">Stage all changes</button>
                     }
                 </HeaderActions>
             </FileList>
-            <FileList Title="Staged files" Files="W.Status.Staged" Selected="SelectedFile" OnSelect="Open" OnUnstage="@(f => Unstage([f]))" OnContextMenu="ShowFileMenu" EmptyText="Nothing staged yet">
+            <FileList Title="Staged files" Files="W.Status.Staged" Selected="SelectedFile" IsPicked="IsPicked" PickedCount="stagedPicked"
+                      OnSelect="@(e => Pick(e.File, e.Mouse, W.Status.Staged))" OnUnstage="@(f => Unstage(Targets(f)))"
+                      OnContextMenu="ShowFileMenu" EmptyText="Nothing staged yet">
                 <HeaderActions>
+                    @if (stagedPicked > 1)
+                    {
+                        <button class="gf-btn gf-btn-ghost" title="Unstage the selected files (u)" @onclick="@(() => Unstage(_picked.In(W.Status.Staged)))">Unstage @stagedPicked selected</button>
+                    }
                     @if (W.Status.Staged.Count > 0)
                     {
                         <button class="gf-btn gf-btn-ghost" @onclick="UnstageAll">Unstage all</button>
@@ -187,9 +203,60 @@
     private bool _amend, _signOff, _pushAfter;
     private ElementReference _summaryBox;
     private FileContextMenu? _fileMenu;
+    private readonly FileSelection _picked = new();
+    private string? _pickedRepo;
 
-    private Task ShowFileMenu((MouseEventArgs Mouse, FileStatusEntry File) e) =>
-        _fileMenu is null ? Task.CompletedTask : _fileMenu.OpenAsync(e.Mouse, FileMenuTarget.For(e.File));
+    /// <summary>Right-click on a file that is one of several picked shows the menu for all of them.</summary>
+    private Task ShowFileMenu((MouseEventArgs Mouse, FileStatusEntry File) e)
+    {
+        if (_fileMenu is null) return Task.CompletedTask;
+        var targets = Targets(e.File);
+        return targets.Count > 1 ? _fileMenu.OpenManyAsync(e.Mouse, targets) : _fileMenu.OpenAsync(e.Mouse, FileMenuTarget.For(e.File));
+    }
+
+    private bool IsPicked(FileStatusEntry f) => _picked.Contains(f.Area, f.Path);
+
+    private int PickedIn(StagingArea area) => _picked.Area == area ? _picked.Count : 0;
+
+    /// <summary>The files a row action applies to: every picked file when the row is one of several picked, else the row's file.</summary>
+    private IReadOnlyList<FileStatusEntry> Targets(FileStatusEntry f) =>
+        _picked.Count > 1 && IsPicked(f) ? _picked.In(f.Area == StagingArea.Staged ? W.Status.Staged : W.Status.Unstaged) : [f];
+
+    private static List<FileStatusEntry> Stageable(IEnumerable<FileStatusEntry> files) => files.Where(f => f.Kind != FileChangeKind.Conflicted).ToList();
+
+    /// <summary>Click picks one file and opens its diff; Ctrl+click adds or removes a file; Shift+click picks a range.</summary>
+    private void Pick(FileStatusEntry f, MouseEventArgs e, IReadOnlyList<FileStatusEntry> list)
+    {
+        var ctrl = e.CtrlKey || e.MetaKey;
+        if (!ctrl && !e.ShiftKey)
+        {
+            OpenOne(f);
+            return;
+        }
+
+        var current = SelectedFile is { } open && open.Area == f.Area ? open.Path : null;
+        if (_picked.Click(f.Area, list.Select(x => x.Path).ToList(), f.Path, ctrl, e.ShiftKey, current)) Open(f);
+    }
+
+    /// <summary>Opens a file's diff and makes it the only picked file (conflicts are never picked).</summary>
+    private void OpenOne(FileStatusEntry f)
+    {
+        if (W.Status.Conflicted.Contains(f)) _picked.Clear();
+        else _picked.Set(f.Area, f.Path);
+        Open(f);
+    }
+
+    /// <summary>Drops picked files that were staged, unstaged, or discarded since; another repository starts over.</summary>
+    private void SyncPicked()
+    {
+        if (_pickedRepo != W.Repo?.WorkingDirectory)
+        {
+            _pickedRepo = W.Repo?.WorkingDirectory;
+            _picked.Clear();
+        }
+
+        _picked.Prune(_picked.Area == StagingArea.Staged ? W.Status.Staged : W.Status.Unstaged);
+    }
 
     /// <summary>A repository whose .git is a file pointing into another repository's .git/modules is a submodule.</summary>
     private static bool IsSubmodule(string workDir)
@@ -233,6 +300,7 @@
 
     protected override void OnInitialized()
     {
+        _pickedRepo = W.Repo?.WorkingDirectory;
         W.Changed += OnChanged;
         Shortcuts.Command += OnCommand;
     }
@@ -241,6 +309,7 @@
 
     private void OnChanged() => _ = InvokeAsync(async () =>
     {
+        SyncPicked();
         await LoadDetailsAsync();
         StateHasChanged();
     });
@@ -289,11 +358,16 @@
         }
     }
 
-    private Task Stage(IReadOnlyCollection<FileStatusEntry> files) =>
-        W.RunAsync("Staging", (r, _) => r.Index.StageAsync(files.Select(f => f.Path).ToList()));
+    // Conflicted files are never staged or discarded from here: staging one would mark it resolved.
+    private Task Stage(IReadOnlyCollection<FileStatusEntry> files)
+    {
+        var paths = Stageable(files).Select(f => f.Path).ToList();
+        return paths.Count == 0 ? Task.CompletedTask : W.RunAsync(paths.Count == 1 ? "Staging" : $"Staging {paths.Count} files", (r, _) => r.Index.StageAsync(paths));
+    }
 
     private Task Unstage(IReadOnlyCollection<FileStatusEntry> files) =>
-        W.RunAsync("Unstaging", (r, _) => r.Index.UnstageAsync(files.SelectMany(f => f.OldPath is null ? [f.Path] : new[] { f.Path, f.OldPath }).ToList()));
+        files.Count == 0 ? Task.CompletedTask
+        : W.RunAsync(files.Count == 1 ? "Unstaging" : $"Unstaging {files.Count} files", (r, _) => r.Index.UnstageAsync(files.SelectMany(f => f.OldPath is null ? [f.Path] : new[] { f.Path, f.OldPath }).ToList()));
 
     private Task StageAll() => W.RunAsync("Staging all", (r, _) => r.Index.StageAllAsync());
 
@@ -309,10 +383,15 @@
             else await W.UpdateSubmoduleAsync(sm.Path);
         }
 
-        files = files.Except(submodules).ToList();
+        files = Stageable(files.Except(submodules));
         if (files.Count == 0) return;
-        var what = files.Count == 1 ? $"'{files.First().Path}'" : $"{files.Count} files";
-        if (await Dialogs.ShowMessageBoxAsync("Discard changes", $"Discard all changes to {what}? {Keymap.UndoName(W.Settings)} restores them until your next action.", yesText: "Discard", cancelText: "Cancel") != true) return;
+        var untracked = files.Count(f => f.Kind == FileChangeKind.Untracked);
+        var newFile = files.Count == 1 && untracked == 1;
+        var question = files.Count == 1
+            ? newFile ? $"Delete the new file '{files.First().Path}'?" : $"Discard all changes to '{files.First().Path}'?"
+            : $"Discard all changes to {files.Count} files?{(untracked == 0 ? null : $" This deletes {untracked} new file{(untracked == 1 ? null : "s")}.")}";
+        var undo = $"{Keymap.UndoName(W.Settings)} restores {(newFile ? "it" : "them")} until your next action.";
+        if (await Dialogs.ShowMessageBoxAsync("Discard changes", $"{question} {undo}", yesText: "Discard", cancelText: "Cancel") != true) return;
         var list = files.ToList();
         await W.RunUndoableAsync("Discarding", r => UndoableOperations.DiscardAsync(r, () => r.Index.DiscardAsync(list), list.Select(f => f.Path).ToList()));
     }
@@ -384,24 +463,33 @@
             return;
         }
 
-        // WIP mode: j/k walk files (previewing diffs); s/u/d act on the file under the cursor.
+        // WIP mode: j/k walk files (previewing diffs), Shift+j/k extend the picked files within a list;
+        // s/u/d act on the picked files when the file under the cursor is one of them, else on that file.
         var all = AllFiles.ToList();
         var current = SelectedFile is { } s ? all.FindIndex(f => f.Path == s.Path && f.Area == s.Area) : -1;
         var focused = current >= 0 ? all[current] : null;
         switch (command)
         {
-            case "nav.down" when all.Count > 0: Open(all[Math.Min(current + 1, all.Count - 1)]); break;
-            case "nav.up" when all.Count > 0: Open(all[Math.Max(current - 1, 0)]); break;
-            case "nav.top" when all.Count > 0: Open(all[0]); break;
-            case "nav.bottom" when all.Count > 0: Open(all[^1]); break;
+            case "nav.down" when all.Count > 0: OpenOne(all[Math.Min(current + 1, all.Count - 1)]); break;
+            case "nav.up" when all.Count > 0: OpenOne(all[Math.Max(current - 1, 0)]); break;
+            case "nav.top" when all.Count > 0: OpenOne(all[0]); break;
+            case "nav.bottom" when all.Count > 0: OpenOne(all[^1]); break;
+            case "select.down" or "select.up" when focused is not null && !W.Status.Conflicted.Contains(focused):
+                var list = focused.Area == StagingArea.Staged ? W.Status.Staged : W.Status.Unstaged;
+                var at = list.ToList().IndexOf(focused);
+                if (at < 0) break;
+                var next = list[Math.Clamp(at + (command == "select.down" ? 1 : -1), 0, list.Count - 1)];
+                _picked.Click(next.Area, list.Select(f => f.Path).ToList(), next.Path, ctrl: false, shift: true, current: focused.Path);
+                Open(next);
+                break;
             case "search.focus": await _summaryBox.FocusAsync(); break;
             case "nav.open" when focused is not null:
                 W.PanelFocused = false; // move keyboard focus into the diff for hunk/line staging
                 W.Notify();
                 break;
-            case "item.stage" when focused is { Area: StagingArea.Unstaged, Kind: not FileChangeKind.Conflicted }: await Stage([focused]); break;
-            case "item.unstage" when focused is { Area: StagingArea.Staged }: await Unstage([focused]); break;
-            case "item.discard" when focused is { Area: StagingArea.Unstaged, Kind: not FileChangeKind.Conflicted }: await Discard([focused]); break;
+            case "item.stage" when focused is { Area: StagingArea.Unstaged, Kind: not FileChangeKind.Conflicted }: await Stage(Targets(focused)); break;
+            case "item.unstage" when focused is { Area: StagingArea.Staged }: await Unstage(Targets(focused)); break;
+            case "item.discard" when focused is { Area: StagingArea.Unstaged, Kind: not FileChangeKind.Conflicted }: await Discard(Targets(focused)); break;
         }
     }
 

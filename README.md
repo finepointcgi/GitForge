@@ -4,7 +4,7 @@ A fast, keyboard-first Git client for Windows, built with C#/.NET 10, Blazor, an
 
 - **Graph-centric workspace:** refs on the left, the commit graph in the center (with a WIP row for uncommitted work, always at the top and joined to your branch by a dashed line), and a commit panel on the right for staging, messages, and commit details.
 - **Fast on big repositories:** streamed history, incremental graph layout, and virtualized lists and diffs.
-- **High-velocity staging:** hunk- and line-level stage, unstage, and discard from the keyboard, including new (untracked) files. The unstaged and staged lists scroll separately, so both stay in view however many files change.
+- **High-velocity staging:** hunk- and line-level stage, unstage, and discard from the keyboard, including new (untracked) files. Ctrl+click or Shift+click (Shift+↓/↑ from the keyboard) in Unstaged or Staged files to stage, unstage, or discard several files at once. The unstaged and staged lists scroll separately, so both stay in view however many files change.
 - **Stashes you can see into:** click a stash to preview its files and diffs, then apply, pop, or drop it. Stash just a hunk or selected lines (like `git stash push --patch`); popping them back works even when the file still has your other edits.
 - **Multi-select commits:** Ctrl+click or Shift+click (Shift+↓/↑ from the keyboard) to cherry-pick several commits at once, oldest first, or compare any two commits (or a commit with your working tree).
 - **Drag and drop branches:** drop one branch on another, in the sidebar or the graph, to merge or rebase.
@@ -94,16 +94,16 @@ dotnet run --project src/GitForge.DevHost
 | Ctrl+Enter | Commit |
 | Ctrl+` | Git console |
 | j / k, gg / G | Next / previous, first / last (graph, commit panel, or diff) |
-| Shift+↓ / Shift+↑ (or Shift+J / Shift+K) | Extend the commit selection in the graph (Esc clears it) |
+| Shift+↓ / Shift+↑ (or Shift+J / Shift+K) | Extend the commit selection in the graph (Esc clears it), or the file selection in the commit panel |
 | h / l | Focus graph / commit panel |
-| s / u / d | Stage / unstage / discard (file, hunk, or selected lines) |
+| s / u / d | Stage / unstage / discard (selected files, file, hunk, or selected lines) |
 | Space | Toggle line selection in a diff |
 | / or Ctrl+F | Filter commits |
 | ? | Show and customize all shortcuts |
 
 These are the defaults; every shortcut can be changed or removed (press **?**). Commands without a default (bisect, patches, bundles, worktrees, submodules, terminal, Explorer, editor, and actions on the selected commit) can be given keys there, and all of them are in the command palette. Single-key shortcuts work outside text fields while vim-style navigation is on in **Settings**.
 
-Branch folders (feature/, fix/, chore/ …) start collapsed, except the one holding the current branch; the filter at the top of the sidebar stays in view and opens every folder with a match. Click a branch to jump to its commit; double-click to check it out; drag it onto another branch to merge or rebase. Hover a branch to hide it from the graph, or right-click to solo it. Click a stash to preview it. Right-click branches, tags, stashes, and commits for more actions.
+Branch folders (feature/, fix/, chore/ …) start collapsed, except the one holding the current branch; the filter at the top of the sidebar stays in view and opens every folder with a match. Click a branch to jump to its commit; double-click it (in the sidebar or the graph) to check it out, which for a remote branch creates or reuses the local branch that tracks it; drag it onto another branch to merge or rebase. Hover a branch to hide it from the graph, or right-click to solo it. Click a stash to preview it. Right-click branches, tags, stashes, and commits for more actions.
 
 Drag the borders in the graph header to resize columns; double-click a border, or right-click the header and choose **Reset column widths**, to restore defaults. Widths are remembered. The graph is left of the branch labels (Sourcetree's order); to put the branch labels first, right-click the header and clear **Graph before Branch / Tag**.
 

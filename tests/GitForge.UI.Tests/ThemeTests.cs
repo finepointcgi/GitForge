@@ -94,6 +94,22 @@ public class ThemeTests
 
     [Theory]
     [MemberData(nameof(PresetIds))]
+    public void MenuSurface_KeepsTheModesTextContrast(string id)
+    {
+        var preset = GitForgeTheme.Preset(id);
+        var (dark, light) = (preset.Dark, preset.Light);
+        var darkMenu = GitForgeTheme.MenuSurface(dark, dark: true);
+        var lightMenu = GitForgeTheme.MenuSurface(light, dark: false);
+
+        Assert.True(GitForgeTheme.ContrastRatio(dark.Text, darkMenu) >= 13, $"{id}: text on dark menu {darkMenu}");
+        Assert.True(GitForgeTheme.ContrastRatio(dark.Dim, darkMenu) >= 7, $"{id}: secondary text on dark menu {darkMenu}");
+        Assert.True(GitForgeTheme.ContrastRatio(light.Text, lightMenu) >= 12, $"{id}: text on light menu {lightMenu}");
+        Assert.True(GitForgeTheme.ContrastRatio(light.Dim, lightMenu) >= 4.5, $"{id}: secondary text on light menu {lightMenu}");
+        Assert.Contains($"--gf-menu:{darkMenu};", GitForgeTheme.CssVariables(id, dark: true), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(PresetIds))]
     public void LightText_MeetsContrastOnEverySurface(string id)
     {
         var light = GitForgeTheme.Preset(id).Light;

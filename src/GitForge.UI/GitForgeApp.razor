@@ -10,6 +10,9 @@
 @inject IPlatformShell Shell
 
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_dark" />
+
+@* Menus, dropdown lists, and dialogs render in these providers, outside .gf-shell; the wrapper gives them the color theme too. *@
+<div class="gf-theme @(_dark ? "dark" : "light")" style="@GitForgeTheme.CssVariables(_colorTheme, _dark)">
 <MudPopoverProvider />
 
 @* Dialogs read IsDark too (the Settings theme previews follow the mode). *@
@@ -17,7 +20,7 @@
 <MudDialogProvider />
 <MudSnackbarProvider />
 
-<div class="gf-shell @(_dark ? "dark" : "light")" style="@GitForgeTheme.CssVariables(_colorTheme, _dark)">
+<div class="gf-shell">
     <RepoTabs />
     <Toolbar Dark="_dark" />
 
@@ -123,6 +126,7 @@
     </footer>
 </div>
 </CascadingValue>
+</div>
 
 @code {
     private MudThemeProvider? _themeProvider;
