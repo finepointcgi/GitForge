@@ -422,12 +422,15 @@ internal sealed class StashOperations(RepoContext ctx, IRepositoryReader reader)
 {
     public Task SaveAsync(StashRequest request, CancellationToken cancellationToken = default)
     {
-        var args = new List<string> { "--literal-pathspecs", "stash", "push" };
+        var args = new List<string> { "stash", "push" };
         if (!string.IsNullOrWhiteSpace(request.Message)) args.AddRange(["-m", request.Message]);
         if (request.IncludeUntracked) args.Add("--include-untracked");
         if (request.KeepIndex) args.Add("--keep-index");
         if (request.Paths is { Count: > 0 } paths)
         {
+            // Literal pathspecs only with paths. Without them, git stash runs "clean -- :/" (--include-untracked) and
+            // "checkout -- :/" (--keep-index) itself, and in literal mode ":/" matches nothing.
+            args.Insert(0, "--literal-pathspecs");
             args.AddRange(RepoContext.PathspecFromStdin);
             return ctx.WriteAsync("stash", args, cancellationToken, RepoContext.PathspecPayload(paths));
         }
