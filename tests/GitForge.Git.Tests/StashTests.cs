@@ -80,6 +80,69 @@ public class StashTests
     }
 
     [Fact]
+    public async Task Stash_WithUntracked_RemovesThemFromDisk_AndPopBringsThemBack()
+    {
+        await using var t = await TempRepo.CreateAsync();
+        t.Write("a.txt", "one\n");
+        await t.CommitAllAsync("base");
+        t.Write("a.txt", "one\ntwo\n");
+        t.Write("u.txt", "brand new\n");
+        Directory.CreateDirectory(Path.Combine(t.Path, "dir"));
+        t.Write("dir/v.txt", "nested\n");
+
+        var repo = await t.OpenAsync();
+        await repo.Stashes.SaveAsync(new StashRequest("with untracked", IncludeUntracked: true));
+
+        Assert.False(File.Exists(Path.Combine(t.Path, "u.txt")));
+        Assert.False(Directory.Exists(Path.Combine(t.Path, "dir")));
+        Assert.Equal("one\n", File.ReadAllText(Path.Combine(t.Path, "a.txt")));
+        Assert.True((await repo.Read.GetStatusAsync()).IsClean);
+
+        await repo.Stashes.ApplyAsync(0, pop: true, restoreIndex: false);
+        Assert.Equal("brand new\n", File.ReadAllText(Path.Combine(t.Path, "u.txt")));
+        Assert.Equal("nested\n", File.ReadAllText(Path.Combine(t.Path, "dir", "v.txt")));
+        Assert.Equal("one\ntwo\n", File.ReadAllText(Path.Combine(t.Path, "a.txt")));
+        Assert.Empty((await repo.Read.GetSnapshotAsync()).Stashes);
+    }
+
+    [Fact]
+    public async Task Stash_KeepIndex_LeavesStagedChangesInPlace()
+    {
+        await using var t = await TempRepo.CreateAsync();
+        t.Write("a.txt", "one\n");
+        await t.CommitAllAsync("base");
+        t.Write("a.txt", "one\nstaged\n");
+        await t.GitAsync("add", "a.txt");
+        t.Write("a.txt", "one\nstaged\nunstaged\n");
+
+        var repo = await t.OpenAsync();
+        await repo.Stashes.SaveAsync(new StashRequest(null, KeepIndex: true));
+
+        Assert.Equal("one\nstaged\n", File.ReadAllText(Path.Combine(t.Path, "a.txt")));
+        var status = await repo.Read.GetStatusAsync();
+        Assert.Equal("a.txt", Assert.Single(status.Staged).Path);
+        Assert.Empty(status.Unstaged);
+        Assert.Single((await repo.Read.GetSnapshotAsync()).Stashes);
+    }
+
+    [Fact]
+    public async Task Stash_Paths_AreLiteral()
+    {
+        await using var t = await TempRepo.CreateAsync();
+        t.Write("f[1].txt", "one\n");
+        t.Write("f1.txt", "one\n");
+        await t.CommitAllAsync("base");
+        t.Write("f[1].txt", "two\n");
+        t.Write("f1.txt", "two\n");
+
+        var repo = await t.OpenAsync();
+        await repo.Stashes.SaveAsync(new StashRequest(null, Paths: ["f[1].txt"]));
+
+        Assert.Equal("one\n", File.ReadAllText(Path.Combine(t.Path, "f[1].txt")));
+        Assert.Equal("two\n", File.ReadAllText(Path.Combine(t.Path, "f1.txt")));
+    }
+
+    [Fact]
     public async Task StashPreview_ListsTrackedChangesAndUntrackedFiles()
     {
         await using var t = await TempRepo.CreateAsync();
