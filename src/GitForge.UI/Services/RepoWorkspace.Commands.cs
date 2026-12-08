@@ -546,8 +546,9 @@ public sealed partial class RepoWorkspace
                 return;
             }
 
-            var message = string.Join(' ', (result.StandardError + "\n" + result.StandardOutput).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(4));
-            _snackbar.Add($"{Path.GetFileName(file)} didn't apply cleanly: {message} Resolve any conflicts as you would for a merge, or abort.", Severity.Warning, o => o.VisibleStateDuration = 15000);
+            var name = Path.GetFileName(file);
+            Report(ErrorReport.Create($"Applying {name}", result.ToException("apply"), r.WorkingDirectory,
+                $"{name} didn't apply cleanly. Resolve any conflicts as you would for a merge, or abort."), Severity.Warning, 15000);
         });
 
     public Task CreateBundleAsync(string file, IReadOnlyList<string> refs, string? basis) =>
@@ -635,7 +636,7 @@ public sealed partial class RepoWorkspace
             try
             {
                 var result = await repo.QueryAsync(args);
-                if (!result.Succeeded) Error("Diff tool", new GitCommandException("difftool", result.ExitCode, (result.StandardError + result.StandardOutput).Trim()));
+                if (!result.Succeeded) Error("Diff tool", result.ToException("difftool"));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

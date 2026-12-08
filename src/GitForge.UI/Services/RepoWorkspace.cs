@@ -4,6 +4,7 @@ using GitForge.Core.Models;
 using GitForge.Git;
 using GitForge.Git.Submodules;
 using GitForge.Git.Undo;
+using GitForge.UI.Dialogs;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
@@ -1054,13 +1055,23 @@ public sealed partial class RepoWorkspace : IAsyncDisposable
         }
     }
 
-    public void Error(string operation, Exception ex)
+    /// <summary>Reports a failed operation: a short message in the snackbar, and the full details in the log and behind its Details action.</summary>
+    public void Error(string operation, Exception ex) => Report(ErrorReport.Create(operation, ex, _active?.Path));
+
+    /// <summary>Logs <paramref name="report"/> in full and shows its message with a Details action that opens everything logged.</summary>
+    public void Report(ErrorReport report, Severity severity = Severity.Error, int durationMs = 10000)
     {
-        LogOperationFailed(_log, ex, operation);
-        var message = ex is GitCommandException g ? g.GitMessage : ex.Message;
-        if (message.Length > 600) message = message[..600] + "…";
-        _snackbar.Add($"{operation} failed: {message}", Severity.Error, o => o.VisibleStateDuration = 10000);
+        LogOperationFailed(_log, severity == Severity.Error ? LogLevel.Error : LogLevel.Warning, report.Operation, report.Details);
+        _snackbar.Add(report.Message, severity, o =>
+        {
+            o.VisibleStateDuration = durationMs;
+            o.Action = "Details";
+            o.ActionColor = Color.Inherit;
+            o.OnClick = _ => ShowErrorDetailsAsync(report);
+        });
     }
+
+    public Task ShowErrorDetailsAsync(ErrorReport report) => ErrorDetailsDialog.ShowAsync(_dialogs, report);
 
     public void Info(string message, Severity severity = Severity.Info) => _snackbar.Add(message, severity);
 
@@ -1124,8 +1135,8 @@ public sealed partial class RepoWorkspace : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "Repository refresh failed")]
     private static partial void LogRefreshFailed(ILogger logger, Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "{Operation} failed")]
-    private static partial void LogOperationFailed(ILogger logger, Exception ex, string operation);
+    [LoggerMessage(Message = "{Operation} failed\n{Details}")]
+    private static partial void LogOperationFailed(ILogger logger, LogLevel level, string operation, string details);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Background fetch failed")]
     private static partial void LogBackgroundFetchFailed(ILogger logger, Exception ex);

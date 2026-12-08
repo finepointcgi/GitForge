@@ -435,6 +435,7 @@ textarea.gf-input { height: auto; font-family: inherit; }
 .gf-console { display: flex; flex-direction: column; height: var(--gf-console-h, 220px); flex: none; border-top: 1px solid var(--gf-border); background: var(--gf-bg-0); }
 .gf-console-output { flex: 1; margin: 0; padding: 6px 12px; overflow: auto; font-family: var(--gf-mono); font-size: 12px; white-space: pre-wrap; }
 .gf-console-input { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-top: 1px solid var(--gf-border); }
+.gf-error-details { margin: 8px 0; padding: 8px 10px; max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--gf-text); border: 1px solid var(--gf-border); border-radius: 6px; }
 
 /* Command palette */
 .gf-palette .mud-dialog-content.gf-palette-content { padding: 0 !important; margin: 0 !important; }

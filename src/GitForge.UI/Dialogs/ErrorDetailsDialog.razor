@@ -1,0 +1,38 @@
+@inject IJSRuntime JS
+@inject IPlatformShell Shell
+@inject FileLoggerProvider Log
+
+<MudDialog>
+    <DialogContent>
+        <p>@Report.Message</p>
+        <pre class="gf-code gf-error-details" tabindex="0" aria-label="Error details">@Report.Details</pre>
+        <p class="gf-dim gf-small">Also saved, without credentials, in <span class="gf-mono">@Log.CurrentFile</span>. Attach that file to a bug report.</p>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="ShowLogFile">Show log file</MudButton>
+        <MudButton OnClick="CopyAsync">@(_copied ? "Copied" : "Copy details")</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="@(() => Dialog.Close())">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public ErrorReport Report { get; set; } = default!;
+
+    private bool _copied;
+
+    private async Task CopyAsync()
+    {
+        await JS.InvokeVoidAsync("gitforge.copyText", Report.Details);
+        _copied = true;
+    }
+
+    private void ShowLogFile() => Shell.RevealInFileManager(File.Exists(Log.CurrentFile) ? Log.CurrentFile : Log.Folder);
+
+    /// <summary>Opens the dialog; returns once it is shown (a snackbar action shouldn't wait for it to close).</summary>
+    public static Task ShowAsync(IDialogService dialogs, ErrorReport report)
+    {
+        var parameters = new DialogParameters<ErrorDetailsDialog> { { d => d.Report, report } };
+        return dialogs.ShowAsync<ErrorDetailsDialog>("Error details", parameters, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true });
+    }
+}
