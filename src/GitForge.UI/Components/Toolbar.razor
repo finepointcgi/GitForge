@@ -95,9 +95,9 @@
         <ToolbarButton Icon="@Icons.Material.Outlined.Upload" Label="Push" Hint="@($"Push{Keymap.Hint(W.Settings, "remote.push")}")" Disabled="@NoRepo" Badge="@(W.CurrentBranchHead?.Ahead ?? 0)" OnClick="@(() => Shortcuts.RaiseAsync("remote.push"))" />
         <span class="gf-toolbar-sep"></span>
         <ToolbarButton Icon="@Icons.Material.Outlined.CallSplit" Label="Branch" Hint="@($"New branch{Keymap.Hint(W.Settings, "branch.new")}")" Disabled="@NoRepo" OnClick="@(() => Shortcuts.RaiseAsync("branch.new"))" />
-        @{ var gone = W.GoneBranches.Count; }
-        <ToolbarButton Class="gf-tier-2" Icon="@Icons.Material.Outlined.CleaningServices" Label="Clean up" Badge="@gone" Disabled="@(NoRepo || gone == 0 || W.IsBusy)"
-                       Hint="@(gone == 0 ? "Clean up branches: none were deleted on the remote" : $"Clean up {gone} local branch{(gone == 1 ? string.Empty : "es")} deleted on the remote{Keymap.Hint(W.Settings, "branch.cleanup")}")"
+        @{ var cleanup = W.Cleanup; var stale = cleanup.Count; }
+        <ToolbarButton Class="gf-tier-2" Icon="@Icons.Material.Outlined.CleaningServices" Label="Clean up" Badge="@stale" Disabled="@(NoRepo || stale == 0 || W.IsBusy)"
+                       Hint="@(cleanup.Summary is { } summary ? $"Clean up {summary}{Keymap.Hint(W.Settings, "branch.cleanup")}" : "Clean up: no stale branches or worktrees")"
                        OnClick="@(() => Shortcuts.RaiseAsync("branch.cleanup"))" />
         <ToolbarButton Class="gf-tier-2" Icon="@Icons.Material.Outlined.Inventory2" Label="Stash" Hint="@($"Stash changes{Keymap.Hint(W.Settings, "stash.save")}")" Disabled="@(NoRepo || !W.HasWip)" OnClick="@(() => Shortcuts.RaiseAsync("stash.save"))" />
         <ToolbarButton Class="gf-tier-2" Icon="@Icons.Material.Outlined.Unarchive" Label="Pop" Hint="Pop the latest stash" Disabled="@NoStash" OnClick="@(() => Shortcuts.RaiseAsync("stash.pop"))" />
@@ -113,7 +113,7 @@
                     <button class="gf-tool" aria-label="More commands" @onclick="@(e => menu.ToggleAsync(e))">
                         <span class="gf-tool-icon">
                             <MudIcon Icon="@Icons.Material.Outlined.MoreHoriz" Size="Size.Small" />
-                            @if (gone > 0) { <span class="gf-tool-badge gf-more-badge">@(gone > 99 ? "99+" : gone.ToString(CultureInfo.InvariantCulture))</span> }
+                            @if (stale > 0) { <span class="gf-tool-badge gf-more-badge">@(stale > 99 ? "99+" : stale.ToString(CultureInfo.InvariantCulture))</span> }
                         </span>
                         <span class="gf-tool-label">More</span>
                     </button>
@@ -123,8 +123,8 @@
                 <MudMenuItem Class="gf-more-1" Icon="@Icons.Material.Outlined.Undo" Disabled="@(!W.Undo.CanUndo || W.IsBusy)" OnClick="@(() => Shortcuts.RaiseAsync("edit.undo"))">@UndoHint</MudMenuItem>
                 <MudMenuItem Class="gf-more-1" Icon="@Icons.Material.Outlined.Redo" Disabled="@(!W.Undo.CanRedo || W.IsBusy)" OnClick="@(() => Shortcuts.RaiseAsync("edit.redo"))">@RedoHint</MudMenuItem>
                 <MudDivider Class="gf-more-1" />
-                <MudMenuItem Class="gf-more-2" Icon="@Icons.Material.Outlined.CleaningServices" Disabled="@(NoRepo || gone == 0 || W.IsBusy)" OnClick="@(() => Shortcuts.RaiseAsync("branch.cleanup"))">
-                    @(gone == 0 ? "Clean up: no branches were deleted on the remote" : $"Clean up {gone} branch{(gone == 1 ? string.Empty : "es")} deleted on the remote…")@Keymap.Hint(W.Settings, "branch.cleanup")
+                <MudMenuItem Class="gf-more-2" Icon="@Icons.Material.Outlined.CleaningServices" Disabled="@(NoRepo || stale == 0 || W.IsBusy)" OnClick="@(() => Shortcuts.RaiseAsync("branch.cleanup"))">
+                    @(cleanup.Summary is { } staleSummary ? $"Clean up {staleSummary}…" : "Clean up: no stale branches or worktrees")@Keymap.Hint(W.Settings, "branch.cleanup")
                 </MudMenuItem>
                 <MudMenuItem Class="gf-more-2" Icon="@Icons.Material.Outlined.Inventory2" Disabled="@(NoRepo || !W.HasWip)" OnClick="@(() => Shortcuts.RaiseAsync("stash.save"))">Stash changes…@Keymap.Hint(W.Settings, "stash.save")</MudMenuItem>
                 <MudMenuItem Class="gf-more-2" Icon="@Icons.Material.Outlined.Unarchive" Disabled="@NoStash" OnClick="@(() => Shortcuts.RaiseAsync("stash.pop"))">Pop the latest stash@(Keymap.Hint(W.Settings, "stash.pop"))</MudMenuItem>

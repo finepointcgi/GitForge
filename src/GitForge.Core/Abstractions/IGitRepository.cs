@@ -133,6 +133,13 @@ public interface IBranchOperations
     /// as other commits) or in HEAD. Changes no refs or working files.
     /// </summary>
     Task<IReadOnlyList<BranchMergeCheck>> CheckMergedAsync(IReadOnlyList<string> branches, string baseRef, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Local branches whose last commit is in <paramref name="baseRef"/> (what <c>git branch --merged</c> lists), each with
+    /// that commit. Empty when the base does not exist. One quick query, cheap enough to run on every refresh.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>> ListMergedAsync(string baseRef, CancellationToken cancellationToken = default);
+
     Task DeleteRemoteAsync(string remote, string branch, IProgress<string>? progress, CancellationToken cancellationToken = default);
     Task SetUpstreamAsync(string localBranch, string? upstream, CancellationToken cancellationToken = default);
     Task CreateTagAsync(string name, string target, string? message, CancellationToken cancellationToken = default);
@@ -221,7 +228,10 @@ public interface IWorktreeOperations
     /// </summary>
     Task AddAsync(string path, string branch, string? newBranch, CancellationToken cancellationToken = default);
 
-    /// <summary><c>git worktree remove</c>. Without <paramref name="force"/>, git refuses a worktree with uncommitted changes.</summary>
+    /// <summary>
+    /// <c>git worktree remove</c>. Without <paramref name="force"/>, git refuses a worktree with uncommitted changes. For a
+    /// worktree whose folder was deleted, it forgets only that one (unlike <see cref="PruneAsync"/>).
+    /// </summary>
     Task RemoveAsync(string path, bool force, CancellationToken cancellationToken = default);
 
     /// <summary><c>git worktree prune</c>: forgets worktrees whose folders were deleted.</summary>
@@ -229,6 +239,12 @@ public interface IWorktreeOperations
 
     /// <summary>Whether the worktree at <paramref name="path"/> has uncommitted changes or untracked files, including inside submodules.</summary>
     Task<bool> HasChangesAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// How many commits up to <paramref name="commit"/> are on no branch, tag, or remote branch: the commits a detached
+    /// worktree at that commit would leave unreachable if it were removed. 0 when the commit no longer exists.
+    /// </summary>
+    Task<int> CountCommitsOnNoBranchAsync(string commit, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Moving work without a network connection between the repositories: patches and bundles.</summary>

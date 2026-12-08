@@ -47,7 +47,7 @@ public static class Keymap
         new("remote.push", "Remotes", "Push", ["Ctrl+Shift+P"]),
 
         new("branch.new", "Branches and commits", "New branch", ["Ctrl+B"]),
-        new("branch.cleanup", "Branches and commits", "Clean up branches deleted on the remote", []),
+        new("branch.cleanup", "Branches and commits", "Clean up stale branches and worktrees (deleted on the remote, merged, or left over)", []),
         new("branch.prunelocal", "Branches and commits", "Prune local branches not on the remote (deleted there or never pushed)", []),
         new("branch.merge", "Branches and commits", "Merge a branch into the current branch (pick it in the palette)", []),
         new("branch.rebase", "Branches and commits", "Rebase the current branch onto another (pick it in the palette)", []),

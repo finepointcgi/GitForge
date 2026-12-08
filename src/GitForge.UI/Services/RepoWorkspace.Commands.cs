@@ -112,16 +112,65 @@ public sealed partial class RepoWorkspace
 
     // ---------- Branch cleanup ----------
 
-    /// <summary>
-    /// Deletes the stale branches chosen in the cleanup dialog. A branch checked out in another worktree has that worktree
-    /// removed first, and only when nothing in it is uncommitted. A branch that moved since it was checked is kept.
-    /// </summary>
-    public async Task CleanUpBranchesAsync(IReadOnlyList<BranchCleanupItem> items)
+    /// <summary>Branches to compare stale branches with, best first (see <see cref="BranchCleanup.BaseCandidates"/>).</summary>
+    public Task<IReadOnlyList<string>> CleanupBasesAsync(CancellationToken cancellationToken = default) =>
+        _active is { Snapshot: { } s } session ? CleanupBasesAsync(session.Repo, s, cancellationToken) : Task.FromResult<IReadOnlyList<string>>([]);
+
+    private static async Task<IReadOnlyList<string>> CleanupBasesAsync(IGitRepository repo, RepositorySnapshot snapshot, CancellationToken ct)
     {
-        if (items.Count == 0) return;
+        var tracked = snapshot.LocalBranches.FirstOrDefault(b => b.IsCurrent)?.RemoteName;
+        var remote = snapshot.Remotes.FirstOrDefault(r => r.Name == tracked) ?? snapshot.Remotes.FirstOrDefault(r => r.Name == "origin") ?? (snapshot.Remotes.Count > 0 ? snapshot.Remotes[0] : null);
+        string? remoteDefault = null;
+        if (remote is not null)
+        {
+            var head = await repo.QueryAsync(["symbolic-ref", "--quiet", $"refs/remotes/{remote.Name}/HEAD"], ct);
+            if (head.Succeeded) remoteDefault = BranchCleanup.RemoteDefault(head.StandardOutput);
+        }
+
+        return BranchCleanup.BaseCandidates(snapshot, remoteDefault, snapshot.HeadBranch);
+    }
+
+    /// <summary>
+    /// Rechecks which local branches are merged into the best base, for the Clean up suggestion. Runs no git when every
+    /// local branch is on a remote or already known to be deleted there, which is the usual case.
+    /// </summary>
+    private async Task RefreshMergedAsync(RepoSession session, RepositorySnapshot snapshot)
+    {
+        try
+        {
+            string? baseRef = null;
+            IReadOnlyDictionary<string, string> merged = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (BranchCleanup.NotOnRemote(snapshot).Any(b => !b.IsUpstreamGone))
+            {
+                var bases = await CleanupBasesAsync(session.Repo, snapshot, CancellationToken.None);
+                baseRef = bases.Count > 0 ? bases[0] : null;
+                if (baseRef is not null) merged = await session.Repo.Branches.ListMergedAsync(baseRef);
+            }
+
+            // A newer snapshot has its own check on the way; this one would be out of date.
+            if (session.Snapshot != snapshot) return;
+            var (oldBase, oldMerged) = session.Merged;
+            if (oldBase == baseRef && oldMerged.Count == merged.Count && merged.All(m => oldMerged.TryGetValue(m.Key, out var tip) && tip == m.Value)) return;
+            session.Merged = (baseRef, merged);
+            if (session == _active) Notify();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not ObjectDisposedException)
+        {
+            LogRefreshFailed(_log, ex);
+        }
+    }
+
+    /// <summary>
+    /// Deletes the stale branches and removes the stale worktrees chosen in the cleanup dialog. A branch checked out in
+    /// another worktree has that worktree removed first. A worktree is removed only when nothing in it is uncommitted and
+    /// it is still where it was checked; a branch that moved since it was checked is kept.
+    /// </summary>
+    public async Task CleanUpAsync(IReadOnlyList<BranchCleanupItem> items, IReadOnlyList<WorktreeInfo> worktrees)
+    {
+        if (items.Count == 0 && worktrees.Count == 0) return;
 
         // A tab open on a worktree holds its folder open.
-        foreach (var path in items.Select(i => i.Worktree?.Path).OfType<string>())
+        foreach (var path in items.Select(i => i.Worktree?.Path).OfType<string>().Concat(worktrees.Select(w => w.Path)))
         {
             if (_sessions.FirstOrDefault(s => GitOutput.SamePath(s.Path, path)) is { } tab && tab != _active) await CloseTabAsync(tab);
         }
@@ -130,10 +179,38 @@ public sealed partial class RepoWorkspace
         var deleted = new List<(string Name, string Tip)>();
         var removed = new List<string>();
         var kept = new List<string>();
-        await RunAsync($"Cleaning up {Plural(items.Count, "branch", "branches")}", async (r, progress) =>
+        var what = (items.Count, worktrees.Count) switch
+        {
+            (_, 0) => Plural(items.Count, "branch", "branches"),
+            (0, _) => Plural(worktrees.Count, "worktree", "worktrees"),
+            _ => $"{Plural(items.Count, "branch", "branches")} and {Plural(worktrees.Count, "worktree", "worktrees")}",
+        };
+        await RunAsync($"Cleaning up {what}", async (r, progress) =>
         {
             try
             {
+                foreach (var checkedWorktree in worktrees)
+                {
+                    progress.Report(checkedWorktree.Name);
+                    try
+                    {
+                        // Re-read it: commits made in it since the check would be lost with it.
+                        var worktree = (await r.Worktrees.ListAsync()).FirstOrDefault(w => GitOutput.SamePath(w.Path, checkedWorktree.Path));
+                        if (worktree is null) continue; // already gone
+                        if (worktree.HeadSha != checkedWorktree.HeadSha || worktree.Branch != checkedWorktree.Branch)
+                        {
+                            throw new InvalidOperationException("It has a different commit checked out than when it was checked. Review it again.");
+                        }
+
+                        await RemoveCleanWorktreeAsync(r, worktree);
+                        removed.Add(worktree.Path);
+                    }
+                    catch (Exception ex) when (ex is GitCommandException or InvalidOperationException or IOException or UnauthorizedAccessException)
+                    {
+                        kept.Add($"The worktree {checkedWorktree.Path} was not removed. {Reason(ex)}");
+                    }
+                }
+
                 foreach (var item in items)
                 {
                     progress.Report(item.Branch);
@@ -168,16 +245,21 @@ public sealed partial class RepoWorkspace
         });
 
         foreach (var path in removed) await ForgetRecentAsync(path);
+        var removedText = removed.Count > 0 ? $"removed {Plural(removed.Count, "worktree", "worktrees")}" : null;
         if (deleted.Count > 0)
         {
-            var worktrees = removed.Count > 0 ? $" and removed {Plural(removed.Count, "worktree", "worktrees")}" : null;
-            _snackbar.Add($"Deleted {Plural(deleted.Count, "branch", "branches")}{worktrees} ({Keymap.UndoName(Settings)} restores the {(deleted.Count == 1 ? "branch" : "branches")})", Severity.Success);
+            _snackbar.Add($"Deleted {Plural(deleted.Count, "branch", "branches")}{(removedText is null ? null : $" and {removedText}")} ({Keymap.UndoName(Settings)} restores the {(deleted.Count == 1 ? "branch" : "branches")})", Severity.Success);
+        }
+        else if (removedText is not null)
+        {
+            _snackbar.Add($"{char.ToUpperInvariant(removedText[0])}{removedText[1..]}", Severity.Success);
         }
 
         if (kept.Count > 0)
         {
             var list = string.Concat(kept.Select(k => $"<li>{WebUtility.HtmlEncode(k)}</li>"));
-            await _dialogs.ShowMessageBoxAsync("Some branches were kept", new MarkupString($"<ul class=\"gf-message-list\">{list}</ul>"), yesText: "OK");
+            var title = worktrees.Count == 0 ? "Some branches were kept" : items.Count == 0 ? "Some worktrees were kept" : "Some branches or worktrees were kept";
+            await _dialogs.ShowMessageBoxAsync(title, new MarkupString($"<ul class=\"gf-message-list\">{list}</ul>"), yesText: "OK");
         }
     }
 
@@ -188,7 +270,8 @@ public sealed partial class RepoWorkspace
         if (worktree.IsLocked) throw new InvalidOperationException($"The worktree is locked{(string.IsNullOrWhiteSpace(worktree.LockReason) ? null : $" ({worktree.LockReason})")}. Unlock it with git worktree unlock first.");
         if (worktree.IsPrunable || !Directory.Exists(worktree.Path))
         {
-            await r.Worktrees.PruneAsync();
+            // Forgets just this one (git worktree prune would forget every worktree whose folder is missing), if git still lists it.
+            if ((await r.Worktrees.ListAsync()).Any(w => GitOutput.SamePath(w.Path, worktree.Path))) await r.Worktrees.RemoveAsync(worktree.Path, force: false);
             return false;
         }
 
@@ -327,14 +410,20 @@ public sealed partial class RepoWorkspace
     private Task ForgetRecentAsync(string path) =>
         _settings.UpdateAsync(s => s with { RecentRepositories = s.RecentRepositories.Where(r => !GitOutput.SamePath(r, path)).ToList() });
 
-    /// <summary>Forgets worktrees whose folders were deleted (<c>git worktree prune</c>), or says there are none.</summary>
+    /// <summary>
+    /// Forgets worktrees whose folders were deleted (<c>git worktree prune</c>) once the user confirms the list, or says
+    /// there are none. Commits that only such a detached worktree held are called out, since pruning leaves them unreachable.
+    /// </summary>
     public async Task PruneWorktreesAsync()
     {
         if (_active is not { } session) return;
-        int stale;
+        List<(WorktreeInfo Worktree, int Lost)> stale = [];
         try
         {
-            stale = (await session.Repo.Worktrees.ListAsync()).Count(w => w.IsPrunable);
+            foreach (var w in (await session.Repo.Worktrees.ListAsync()).Where(w => w.IsPrunable && !w.IsLocked))
+            {
+                stale.Add((w, w is { Branch: null, HeadSha: { } head } ? await session.Repo.Worktrees.CountCommitsOnNoBranchAsync(head) : 0));
+            }
         }
         catch (GitCommandException ex)
         {
@@ -342,13 +431,19 @@ public sealed partial class RepoWorkspace
             return;
         }
 
-        if (stale == 0)
+        if (stale.Count == 0)
         {
             Info("No stale worktrees to prune. Every worktree's folder still exists.");
             return;
         }
 
-        var success = stale == 1 ? "Forgot 1 worktree whose folder was deleted" : $"Forgot {stale} worktrees whose folders were deleted";
+        var list = string.Concat(stale.Select(s => $"<li>{WebUtility.HtmlEncode(s.Worktree.Path)}{(s.Lost > 0 ? $" <span class=\"gf-danger\">({Plural(s.Lost, "commit", "commits")} on no branch, lost if pruned)</span>" : null)}</li>"));
+        var confirm = await _dialogs.ShowMessageBoxAsync("Prune stale worktrees",
+            new MarkupString($"<p>Git still lists {(stale.Count == 1 ? "this worktree, whose folder was" : "these worktrees, whose folders were")} deleted. Pruning forgets {(stale.Count == 1 ? "it" : "them")}; no files change.</p><ul class=\"gf-message-list\">{list}</ul>"),
+            yesText: "Prune", cancelText: "Cancel");
+        if (confirm != true) return;
+
+        var success = stale.Count == 1 ? "Forgot 1 worktree whose folder was deleted" : $"Forgot {stale.Count} worktrees whose folders were deleted";
         await RunAsync("Pruning worktrees", (r, _) => r.Worktrees.PruneAsync(), success);
     }
 

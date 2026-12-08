@@ -1,3 +1,4 @@
+using GitForge.Core.Abstractions;
 using GitForge.Core.Models;
 
 namespace GitForge.Git.Tests;
@@ -108,6 +109,91 @@ public class BranchCleanupTests
         await repo.Branches.DeleteIfUnchangedAsync("topic", (await t.GitAsync("rev-parse", "topic")).Trim());
         Assert.Equal(string.Empty, (await t.GitAsync("branch", "--list", "topic")).Trim());
         await Assert.ThrowsAsync<InvalidOperationException>(() => repo.Branches.DeleteIfUnchangedAsync("topic", checkedTip));
+    }
+
+    [Fact]
+    public async Task ListMerged_ReturnsBranchesWhoseLastCommitIsInTheBase()
+    {
+        await using var t = await TempRepo.CreateAsync();
+        t.Write("a.txt", "a\n");
+        await t.CommitAllAsync("init");
+        await t.GitAsync("checkout", "-q", "-b", "done");
+        t.Write("d.txt", "d\n");
+        await t.CommitAllAsync("done");
+        await t.GitAsync("checkout", "-q", "main");
+        await t.GitAsync("merge", "-q", "--no-ff", "-m", "merge done", "done");
+        await t.GitAsync("checkout", "-q", "-b", "wip");
+        t.Write("w.txt", "w\n");
+        await t.CommitAllAsync("wip");
+        await t.GitAsync("checkout", "-q", "main");
+        var repo = await t.OpenAsync();
+
+        var merged = await repo.Branches.ListMergedAsync("main");
+
+        Assert.Equal(["done", "main"], merged.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal((await t.GitAsync("rev-parse", "done")).Trim(), merged["done"]);
+        Assert.Empty(await repo.Branches.ListMergedAsync("origin/no-such-branch"));
+    }
+
+    [Fact]
+    public async Task Worktree_CountCommitsOnNoBranch_CountsWhatOnlyADetachedHeadHolds()
+    {
+        await using var t = await TempRepo.CreateAsync();
+        t.Write("a.txt", "a\n");
+        await t.CommitAllAsync("init");
+        var repo = await t.OpenAsync();
+        var folder = Path.Combine(Path.GetTempPath(), $"gitforge-wt-{Guid.NewGuid():N}");
+        try
+        {
+            await t.GitAsync("worktree", "add", "-q", "--detach", folder, "main");
+            var detached = (await repo.Worktrees.ListAsync()).Single(w => !w.IsMain);
+            Assert.Null(detached.Branch);
+            Assert.Equal(0, await repo.Worktrees.CountCommitsOnNoBranchAsync(detached.HeadSha!));
+
+            await File.WriteAllTextAsync(Path.Combine(folder, "b.txt"), "b\n");
+            (await TempRepo.Cli.RunAsync(new GitCommand(folder, ["add", "-A"]))).EnsureSuccess("add");
+            (await TempRepo.Cli.RunAsync(new GitCommand(folder, ["commit", "-q", "-m", "one"]))).EnsureSuccess("commit");
+            (await TempRepo.Cli.RunAsync(new GitCommand(folder, ["commit", "-q", "--allow-empty", "-m", "two"]))).EnsureSuccess("commit");
+            var head = (await repo.Worktrees.ListAsync()).Single(w => !w.IsMain).HeadSha!;
+            Assert.Equal(2, await repo.Worktrees.CountCommitsOnNoBranchAsync(head));
+
+            // A tag (or any branch) keeps them reachable.
+            await t.GitAsync("tag", "kept", head);
+            Assert.Equal(0, await repo.Worktrees.CountCommitsOnNoBranchAsync(head));
+            Assert.Equal(0, await repo.Worktrees.CountCommitsOnNoBranchAsync(new string('0', 40)));
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) await repo.Worktrees.RemoveAsync(folder, force: true);
+        }
+    }
+
+    [Fact]
+    public async Task Worktree_RemoveForgetsOnlyThatWorktreeWhenItsFolderIsGone()
+    {
+        await using var t = await TempRepo.CreateAsync();
+        t.Write("a.txt", "a\n");
+        await t.CommitAllAsync("init");
+        var repo = await t.OpenAsync();
+        var first = Path.Combine(Path.GetTempPath(), $"gitforge-wt-{Guid.NewGuid():N}");
+        var second = Path.Combine(Path.GetTempPath(), $"gitforge-wt-{Guid.NewGuid():N}");
+        await repo.Worktrees.AddAsync(first, "main", "topic");
+        await t.GitAsync("worktree", "add", "-q", "--detach", second, "main");
+        Directory.Delete(first, recursive: true);
+        Directory.Delete(second, recursive: true);
+
+        var listed = await repo.Worktrees.ListAsync();
+        Assert.Equal(3, listed.Count);
+        Assert.All(listed.Where(w => !w.IsMain), w => Assert.True(w.IsPrunable));
+
+        // Unlike git worktree prune, which forgets every missing worktree at once.
+        await repo.Worktrees.RemoveAsync(first, force: false);
+        var left = Assert.Single(await repo.Worktrees.ListAsync(), w => !w.IsMain);
+        Assert.True(GitOutput.SamePath(second, left.Path));
+        Assert.Contains("topic", await t.GitAsync("branch", "--list", "topic")); // its branch stays
+
+        await repo.Worktrees.RemoveAsync(second, force: false);
+        Assert.Single(await repo.Worktrees.ListAsync());
     }
 
     [Fact]

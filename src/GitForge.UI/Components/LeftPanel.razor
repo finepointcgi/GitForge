@@ -17,11 +17,11 @@
         </div>
 
         <SideSection Title="Local" Count="s.LocalBranches.Count" @bind-Expanded="_localOpen">
-            @if (W.GoneBranches is { Count: > 0 } gone)
+            @if (W.Cleanup.Branches is { Count: > 0 } stale)
             {
-                <button class="gf-gone-note" title="These branches' copies on the remote were deleted (usually after their pull requests merged). Click to review and delete the merged ones." @onclick="@(() => Shortcuts.RaiseAsync("branch.cleanup"))">
+                <button class="gf-gone-note" title="Their copies on the remote were deleted (usually after their pull requests merged), or they were never pushed and are already merged. Click to review and delete the merged ones." @onclick="@(() => Shortcuts.RaiseAsync("branch.cleanup"))">
                     <MudIcon Icon="@Icons.Material.Outlined.CleaningServices" Size="Size.Small" />
-                    <span class="gf-ellipsis">Clean up @gone.Count stale branch@(gone.Count == 1 ? string.Empty : "es")…</span>
+                    <span class="gf-ellipsis">Clean up @stale.Count stale branch@(stale.Count == 1 ? string.Empty : "es")…</span>
                 </button>
             }
             @foreach (var group in Group(Filter(s.LocalBranches, b => b.Name)))
@@ -346,11 +346,14 @@
                     <button class="gf-link-button" @onclick="@(() => Shortcuts.RaiseAsync("worktree.add"))" title="Check out a branch in another folder">
                         <MudIcon Icon="@Icons.Material.Outlined.Add" Size="Size.Small" /> New worktree
                     </button>
-                    @if (W.Worktrees.Any(w => w.IsPrunable))
-                    {
-                        <button class="gf-link-button" @onclick="W.PruneWorktreesAsync" title="Forget worktrees whose folders were deleted (git worktree prune)">Prune</button>
-                    }
                 </div>
+                @if (W.Cleanup.Worktrees is { Count: > 0 } staleWorktrees)
+                {
+                    <button class="gf-gone-note" title="Their folders were deleted, or they are on a detached commit. Click to review and remove them." @onclick="@(() => Shortcuts.RaiseAsync("branch.cleanup"))">
+                        <MudIcon Icon="@Icons.Material.Outlined.CleaningServices" Size="Size.Small" />
+                        <span class="gf-ellipsis">Clean up @staleWorktrees.Count stale worktree@(staleWorktrees.Count == 1 ? string.Empty : "s")…</span>
+                    </button>
+                }
                 @foreach (var wt in W.Worktrees.Where(w => !w.IsBare))
                 {
                     <MudMenu ActivationEvent="@MouseEvent.RightClick" PositionAtCursor="true" Dense="true" FullWidth="true">

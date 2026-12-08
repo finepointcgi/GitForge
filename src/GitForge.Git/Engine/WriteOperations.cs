@@ -312,11 +312,24 @@ internal sealed class BranchOperations(RepoContext ctx) : IBranchOperations
         return r.Succeeded ? r.StandardOutput.Trim() : null;
     }
 
+    public async Task<IReadOnlyDictionary<string, string>> ListMergedAsync(string baseRef, CancellationToken cancellationToken = default)
+    {
+        // One process: for-each-ref fails when the base does not exist, which here means nothing is merged into it.
+        var r = await ctx.RunAsync(["for-each-ref", "--format=%(objectname) %(refname)", $"--merged={Guard(baseRef)}", "refs/heads/"], cancellationToken).ConfigureAwait(false);
+        return r.Succeeded ? ParseTips(r.StandardOutput) : new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
     private async Task<Dictionary<string, string>> LocalTipsAsync(CancellationToken ct)
     {
         var r = await ctx.RunAsync(["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"], ct).ConfigureAwait(false);
+        return ParseTips(r.EnsureSuccess("for-each-ref").StandardOutput);
+    }
+
+    /// <summary>Branch name to last commit, from <c>for-each-ref --format="%(objectname) %(refname)" refs/heads/</c> output.</summary>
+    private static Dictionary<string, string> ParseTips(string output)
+    {
         var tips = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var line in r.EnsureSuccess("for-each-ref").StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (line.Split(' ', 2) is [var sha, var refName] && refName.StartsWith("refs/heads/", StringComparison.Ordinal)) tips[refName["refs/heads/".Length..]] = sha;
         }

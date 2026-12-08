@@ -64,6 +64,14 @@ internal sealed class WorktreeOperations(RepoContext ctx) : IWorktreeOperations
         return r.EnsureSuccess("status").StandardOutput.Trim().Length > 0;
     }
 
+    public async Task<int> CountCommitsOnNoBranchAsync(string commit, CancellationToken cancellationToken = default)
+    {
+        var exists = await ctx.RunAsync(["cat-file", "-e", BranchOperations.Guard(commit) + "^{commit}"], cancellationToken).ConfigureAwait(false);
+        if (!exists.Succeeded) return 0;
+        var r = await ctx.RunAsync(["rev-list", "--count", commit, "--not", "--branches", "--tags", "--remotes"], cancellationToken).ConfigureAwait(false);
+        return int.Parse(r.EnsureSuccess("rev-list").StandardOutput.Trim(), NumberStyles.None, CultureInfo.InvariantCulture);
+    }
+
     private static string FullPath(string path) =>
         string.IsNullOrWhiteSpace(path) ? throw new ArgumentException("Choose a folder for the worktree.", nameof(path)) : Path.GetFullPath(path.Trim().Trim('"'));
 }
