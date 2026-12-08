@@ -105,11 +105,11 @@
                     <MudMenu ActivationEvent="@MouseEvent.RightClick" PositionAtCursor="true" Dense="true" FullWidth="true">
                         <ActivatorContent Context="menu">
                             <div class="gf-grow-row gf-graph-grid @(W.IsCommitSelected(c.Sha) ? "selected" : null) @(c.IsMerge ? "merge" : null)"
-                                 style="--gf-lane:@Avatars.LaneColor(item.Row.NodeColorIndex)"
+                                 style="--gf-lane:@Avatars.LaneColor(item.Row.NodeColorIndex, IsDark)"
                                  @oncontextmenu="@(e => menu.OpenAsync(e))" @onclick="@(e => Click(item.Index, e))" @ondblclick="@(() => CheckoutAt(labels))">
                                 @if (!GraphFirst)
                                 {
-                                    <span class="gf-col-ref"><RefPills Labels="labels" LaneColor="@Avatars.LaneColor(item.Row.NodeColorIndex)" /></span>
+                                    <span class="gf-col-ref"><RefPills Labels="labels" LaneColor="@Avatars.LaneColor(item.Row.NodeColorIndex, IsDark)" /></span>
                                 }
                                 <span class="gf-col-graph">
                                     @if (!Filtered)
@@ -120,7 +120,7 @@
                                 </span>
                                 @if (GraphFirst)
                                 {
-                                    <span class="gf-col-ref"><RefPills Labels="labels" LaneColor="@Avatars.LaneColor(item.Row.NodeColorIndex)" /></span>
+                                    <span class="gf-col-ref"><RefPills Labels="labels" LaneColor="@Avatars.LaneColor(item.Row.NodeColorIndex, IsDark)" /></span>
                                 }
                                 <span class="gf-col-msg gf-ellipsis" title="@c.Subject">@c.Subject</span>
                                 @if (W.Settings.ShowAuthorColumn) { <span class="gf-dim gf-ellipsis" title="@c.AuthorEmail">@c.AuthorName</span> }
@@ -147,6 +147,9 @@
 </div>
 
 @code {
+    /// <summary>Lane colors follow the mode: deeper hues in light mode keep lines and initials readable on white.</summary>
+    [CascadingParameter(Name = "IsDark")] public bool IsDark { get; set; } = true;
+
     private readonly record struct GraphItem(int Index, GraphRow? Row, bool IsWip);
 
     private Virtualize<GraphItem>? _virtualize;
@@ -169,7 +172,7 @@
     private int WipIndex => !Filtered && W.HasWip ? 0 : -1;
     private int VisibleCount => _filtered?.Length ?? W.Rows.Count + (WipIndex >= 0 ? 1 : 0);
     private GraphRow? HeadRow => _headRow >= 0 && _headRow < W.Rows.Count ? W.Rows[_headRow] : null;
-    private string WipColor => HeadRow is { } h ? Avatars.LaneColor(h.NodeColorIndex) : "var(--gf-dim)";
+    private string WipColor => HeadRow is { } h ? Avatars.LaneColor(h.NodeColorIndex, IsDark) : "var(--gf-dim)";
     private int WipLaneAt(GraphRow row) => WipIndex >= 0 && _wipLane >= 0 && row.RowIndex <= _headRow ? _wipLane : -1;
     private int GraphWidth => Filtered ? 36 : (int)Math.Clamp(GraphCell.Geometry.Width(Math.Max(_maxLanes, WipIndex >= 0 ? _wipLane + 1 : 0)) + 10, 40, 420);
 

@@ -12,7 +12,7 @@
 <MudThemeProvider @ref="_themeProvider" Theme="_theme" IsDarkMode="_dark" />
 
 @* Menus, dropdown lists, and dialogs render in these providers, outside .gf-shell; the wrapper gives them the color theme too. *@
-<div class="gf-theme @(_dark ? "dark" : "light")" style="@GitForgeTheme.CssVariables(_colorTheme, _dark)">
+<div class="gf-theme @(_dark ? "dark" : "light")" style="@GitForgeTheme.CssVariables(_colorTheme, _accent, _dark)">
 <MudPopoverProvider />
 
 @* Dialogs read IsDark too (the Settings theme previews follow the mode). *@
@@ -132,6 +132,7 @@
     private MudThemeProvider? _themeProvider;
     private MudTheme _theme = GitForgeTheme.Create(AppSettings.DefaultColorTheme, null);
     private string _colorTheme = AppSettings.DefaultColorTheme;
+    private string? _accent; // the custom accent, or null for the color theme's own
     private bool _dark = true;
     private string _gitVersionText = string.Empty;
 
@@ -144,7 +145,8 @@
         Shortcuts.Command += OnCommand;
         await W.InitializeAsync();
         _colorTheme = W.Settings.ColorTheme;
-        _theme = GitForgeTheme.Create(_colorTheme, W.Settings.AccentColor);
+        _accent = W.Settings.AccentColor;
+        _theme = GitForgeTheme.Create(_colorTheme, _accent);
         Shortcuts.Configure(W.Settings);
         SettingsStore.Changed += OnSettingsChanged;
         StartupTrace.Mark("blazor: settings loaded");
@@ -218,6 +220,7 @@
     private void OnSettingsChanged(object? sender, AppSettings s)
     {
         _colorTheme = s.ColorTheme;
+        _accent = s.AccentColor;
         _theme = GitForgeTheme.Create(s.ColorTheme, s.AccentColor);
         _ = InvokeAsync(async () =>
         {
