@@ -13,6 +13,8 @@
     <ApplicationIcon>Assets\GitForge.ico</ApplicationIcon>
     <!-- Program.Main runs Velopack's install/update hooks before WPF starts. -->
     <StartupObject>GitForge.Desktop.Program</StartupObject>
+    <!-- LibraryImport (source-generated P/Invoke) for the dark window frame; see WindowFrame.cs. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Where installed copies look for updates: a GitHub repository, an https feed, or a folder / UNC share.
          Build with -p:GitForgeUpdateFeed=... to ship a copy that updates from an internal mirror. -->
     <GitForgeUpdateFeed Condition="'$(GitForgeUpdateFeed)' == ''">$(RepositoryUrl)</GitForgeUpdateFeed>

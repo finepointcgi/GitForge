@@ -159,6 +159,12 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_appliedMode is not null && _frameDark != _dark)
+        {
+            _frameDark = _dark; // the native title bar follows the mode on screen (Settings > Mode; System by default)
+            Shell.SetWindowDarkMode(_dark);
+        }
+
         if (!firstRender) return;
         StartupTrace.Mark("blazor: first render");
         await Shortcuts.AttachAsync();
@@ -182,6 +188,7 @@
 
     private ThemePreference? _appliedMode;
     private bool _watchingSystemMode;
+    private bool? _frameDark;
 
     private async Task ApplyThemePreferenceAsync()
     {

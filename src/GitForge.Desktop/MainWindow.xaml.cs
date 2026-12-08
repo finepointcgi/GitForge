@@ -28,6 +28,9 @@ public partial class MainWindow : Window
         StartupTrace.Mark("window: services built");
         InitializeComponent();
         StartupTrace.Mark("window: XAML loaded");
+
+        // Before the first paint, follow the system mode; the UI then matches the frame to its own mode (System by default).
+        SourceInitialized += (_, _) => WindowFrame.SetDarkMode(this, WindowFrame.SystemUsesDarkMode());
     }
 
     private void OnWebViewInitializing(object? sender, BlazorWebViewInitializingEventArgs e)
@@ -64,9 +67,15 @@ public partial class MainWindow : Window
     }
 }
 
-/// <summary>Adds the native Windows folder, open, and save pickers.</summary>
+/// <summary>Adds the native Windows folder, open, and save pickers, and the dark window frame.</summary>
 internal sealed class WpfPlatformShell : DefaultPlatformShell
 {
+    public override void SetWindowDarkMode(bool dark) =>
+        Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            if (Application.Current.MainWindow is { } window) WindowFrame.SetDarkMode(window, dark);
+        });
+
     public override bool CanPickFolder => true;
 
     public override bool CanPickFiles => true;

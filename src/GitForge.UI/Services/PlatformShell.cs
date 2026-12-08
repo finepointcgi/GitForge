@@ -30,6 +30,9 @@ public interface IPlatformShell
 
     /// <summary>Opens a file or folder in the editor; false when no editor is configured or found.</summary>
     bool OpenInEditor(string path, string? command);
+
+    /// <summary>Matches the native window frame (title bar and borders) to the app's dark or light mode. Hosts without one ignore it.</summary>
+    void SetWindowDarkMode(bool dark);
 }
 
 /// <summary>Default shell: no native pickers (paths are typed); opens URLs, folders, files, terminals, and editors with the OS.</summary>
@@ -44,6 +47,10 @@ public class DefaultPlatformShell : IPlatformShell
     public virtual Task<string?> PickOpenFileAsync(string title, string filter, string? initialDirectory = null) => Task.FromResult<string?>(null);
 
     public virtual Task<string?> PickSaveFileAsync(string title, string fileName, string filter, string? initialDirectory = null) => Task.FromResult<string?>(null);
+
+    public virtual void SetWindowDarkMode(bool dark)
+    {
+    }
 
     public void OpenUrl(string url)
     {
