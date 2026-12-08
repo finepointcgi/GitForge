@@ -345,8 +345,8 @@
     }
 
     /// <summary>
-    /// Reviews local branches whose copies on the remote were deleted (and, with <paramref name="includeNeverPushed"/>,
-    /// ones never pushed), and deletes the ones chosen.
+    /// Reviews what the Clean up button suggests (stale branches and stale worktrees), or, with
+    /// <paramref name="includeNeverPushed"/>, every local branch not on a remote, and removes the ones chosen.
     /// </summary>
     private async Task CleanUpBranchesAsync(bool includeNeverPushed)
     {
@@ -356,17 +356,17 @@
             return;
         }
 
-        if ((includeNeverPushed ? W.BranchesNotOnRemote : W.GoneBranches).Count == 0)
+        if (includeNeverPushed ? W.BranchesNotOnRemote.Count == 0 : W.Cleanup.Count == 0)
         {
             W.Info(includeNeverPushed
                 ? "No local branches to prune. Every local branch is on the remote."
-                : "No local branches to clean up. None of their copies on the remote were deleted.");
+                : "Nothing to clean up. No branches are stale and no worktrees are left over.");
             return;
         }
 
         var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true };
         var parameters = new DialogParameters<CleanUpBranchesDialog> { { d => d.IncludeNeverPushed, includeNeverPushed } };
-        var dialog = await Dialogs.ShowAsync<CleanUpBranchesDialog>(includeNeverPushed ? "Prune local branches" : "Clean up branches", parameters, options);
+        var dialog = await Dialogs.ShowAsync<CleanUpBranchesDialog>(includeNeverPushed ? "Prune local branches" : "Clean up", parameters, options);
         await dialog.Result;
     }
 

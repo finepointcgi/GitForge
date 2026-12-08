@@ -23,6 +23,9 @@ public sealed class RepoSession : IAsyncDisposable
     /// <summary>Linked worktrees of this repository (empty when it has none besides this one).</summary>
     public IReadOnlyList<WorktreeInfo> Worktrees { get; internal set; } = [];
 
+    /// <summary>The branch stale branches were last compared with, and the local branches merged into it (name to last commit).</summary>
+    public (string? Base, IReadOnlyDictionary<string, string> Branches) Merged { get; internal set; } = (null, new Dictionary<string, string>());
+
     public BisectStatus Bisect { get; internal set; } = BisectStatus.None;
 
     /// <summary>The first line of git's answer to the last bisect step ("Bisecting: 6 revisions left…").</summary>

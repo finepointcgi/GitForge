@@ -4,7 +4,8 @@
 @inject IPlatformShell Shell
 @inject ISettingsStore SettingsStore
 
-<MudDialog Class="gf-palette" ContentClass="gf-palette-content">
+@* The dialog's focus trap focuses itself after the palette renders, taking focus from the search box; FirstChild makes it focus the box. *@
+<MudDialog Class="gf-palette" ContentClass="gf-palette-content" DefaultFocus="DefaultFocus.FirstChild">
     <DialogContent>
         <div class="gf-palette-input">
             <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" />
@@ -80,7 +81,7 @@
                 new("Push", "Remote", Icons.Material.Outlined.Upload, K("remote.push"), Cmd("remote.push")),
                 new("Push (force with lease)", "Remote", Icons.Material.Outlined.Upload, null, () => W.PushAsync(force: true)),
                 new("New branch…", "Branch", Icons.Material.Outlined.CallSplit, K("branch.new"), Cmd("branch.new")),
-                new("Clean up branches deleted on the remote…", "Branch", Icons.Material.Outlined.CleaningServices, K("branch.cleanup"), Cmd("branch.cleanup")),
+                new(W.Cleanup.Summary is { } stale ? $"Clean up {stale}…" : "Clean up stale branches and worktrees…", "Branch", Icons.Material.Outlined.CleaningServices, K("branch.cleanup"), Cmd("branch.cleanup")),
                 new("Prune local branches not on the remote…", "Branch", Icons.Material.Outlined.CleaningServices, K("branch.prunelocal"), Cmd("branch.prunelocal")),
                 new("Stash changes…", "Stash", Icons.Material.Outlined.Inventory2, K("stash.save"), Cmd("stash.save")),
                 new("Pop latest stash", "Stash", Icons.Material.Outlined.Unarchive, K("stash.pop"), W.PopStashAsync),

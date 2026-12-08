@@ -147,9 +147,13 @@ public sealed partial class RepoWorkspace : IAsyncDisposable
 
     public BranchHead? CurrentBranchHead => Snapshot?.LocalBranches.FirstOrDefault(b => b.IsCurrent);
 
-    /// <summary>Local branches (other than the current one) whose upstream was deleted on the remote; candidates for clean-up.</summary>
-    public IReadOnlyList<BranchHead> GoneBranches =>
-        Snapshot?.LocalBranches.Where(b => b.IsUpstreamGone && !b.IsCurrent).ToList() ?? [];
+    /// <summary>
+    /// What the Clean up button suggests in the active tab: stale branches (deleted on the remote, or local only and merged)
+    /// and stale worktrees (folder deleted, or detached). Recomputed on each call; cheap.
+    /// </summary>
+    public CleanupSuggestions Cleanup => _active is { Snapshot: { } s } session
+        ? BranchCleanup.Suggest(s, session.Worktrees, session.Merged.Branches, session.Merged.Base)
+        : CleanupSuggestions.None;
 
     /// <summary>Local branches (other than the current one) that no remote has: deleted there or never pushed.</summary>
     public IReadOnlyList<BranchHead> BranchesNotOnRemote => Snapshot is { } s ? BranchCleanup.NotOnRemote(s) : [];
@@ -687,6 +691,7 @@ public sealed partial class RepoWorkspace : IAsyncDisposable
                     if (snapshot.Submodules.Count == 0) session.SubmoduleStatus = [];
                     else _ = RefreshSubmoduleStatusAsync(session);
                     _ = RefreshWorktreesAsync(session);
+                    _ = RefreshMergedAsync(session, snapshot);
                     session.Bisect = snapshot.Operation == RepositoryOperation.Bisect ? await repo.History.GetBisectStatusAsync() : BisectStatus.None;
                     if (session.Bisect == BisectStatus.None) session.BisectMessage = null;
                 }
