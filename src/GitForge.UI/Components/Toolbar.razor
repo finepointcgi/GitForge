@@ -102,7 +102,7 @@
         <ToolbarButton Class="gf-tier-2" Icon="@Icons.Material.Outlined.Inventory2" Label="Stash" Hint="@($"Stash changes{Keymap.Hint(W.Settings, "stash.save")}")" Disabled="@(NoRepo || !W.HasWip)" OnClick="@(() => Shortcuts.RaiseAsync("stash.save"))" />
         <ToolbarButton Class="gf-tier-2" Icon="@Icons.Material.Outlined.Unarchive" Label="Pop" Hint="Pop the latest stash" Disabled="@NoStash" OnClick="@(() => Shortcuts.RaiseAsync("stash.pop"))" />
         <span class="gf-toolbar-sep gf-tier-3"></span>
-        <ToolbarButton Class="gf-tier-3" Icon="@Icons.Material.Outlined.Code" Label="Console" Hint="@($"Git console{Keymap.Hint(W.Settings, "console.toggle")}")" Active="@W.ConsoleOpen" Disabled="@NoRepo" OnClick="@(() => Shortcuts.RaiseAsync("console.toggle"))" />
+        <ToolbarButton Class="gf-tier-3" Icon="@Icons.Material.Outlined.Code" Label="Console" Hint="@($"Git console{Keymap.Hint(W.Settings, "console.toggle")}")" Toggle="true" Active="@W.ConsoleOpen" Disabled="@NoRepo" OnClick="@(() => Shortcuts.RaiseAsync("console.toggle"))" />
         <ToolbarButton Class="gf-tier-3" Icon="@Icons.Material.Outlined.Terminal" Label="Terminal" Hint="@($"Open a terminal in the repository{Keymap.Hint(W.Settings, "repo.terminal")}")" Disabled="@NoRepo" OnClick="@(() => Shortcuts.RaiseAsync("repo.terminal"))" />
         <ToolbarButton Class="gf-tier-3" Icon="@Icons.Material.Outlined.FolderOpen" Label="Explorer" Hint="@($"Show the repository in Explorer{Keymap.Hint(W.Settings, "repo.explorer")}")" Disabled="@NoRepo" OnClick="@(() => Shortcuts.RaiseAsync("repo.explorer"))" />
 

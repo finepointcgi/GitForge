@@ -22,15 +22,21 @@ public static class Avatars
         return string.Concat(char.ToUpper(parts[0][0], CultureInfo.CurrentCulture), char.ToUpper(parts[^1][0], CultureInfo.CurrentCulture));
     }
 
-    /// <summary>Stable color per author (FNV-1a over the lowercase email).</summary>
-    public static string ColorFor(string? email)
+    /// <summary>Stable color per author (FNV-1a over the lowercase email), from the lane colors of the mode.</summary>
+    public static string ColorFor(string? email, bool dark)
     {
         uint hash = 2166136261;
         foreach (var c in (email ?? string.Empty).ToLowerInvariant()) hash = (hash ^ c) * 16777619;
-        return GitForgeTheme.LaneColors[hash % (uint)GitForgeTheme.LaneColors.Length];
+        var lanes = GitForgeTheme.Lanes(dark);
+        return lanes[(int)(hash % (uint)lanes.Count)];
     }
 
-    public static string LaneColor(int index) => GitForgeTheme.LaneColors[((index % GitForgeTheme.LaneColors.Length) + GitForgeTheme.LaneColors.Length) % GitForgeTheme.LaneColors.Length];
+    /// <summary>The color of graph lane <paramref name="index"/> in the mode; indexes wrap around the palette.</summary>
+    public static string LaneColor(int index, bool dark)
+    {
+        var lanes = GitForgeTheme.Lanes(dark);
+        return lanes[((index % lanes.Count) + lanes.Count) % lanes.Count];
+    }
 
     /// <summary>"3 min ago" for recent commits, otherwise a short date.</summary>
     public static string When(DateTimeOffset when)

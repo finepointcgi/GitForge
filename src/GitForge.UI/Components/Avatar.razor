@@ -1,7 +1,10 @@
-<span class="gf-avatar @(Small ? "small" : null)" style="background:@Avatars.ColorFor(Email)" title="@Name">@Avatars.Initials(Name)</span>
+<span class="gf-avatar @(Small ? "small" : null)" style="background:@Avatars.ColorFor(Email, IsDark)" title="@Name">@Avatars.Initials(Name)</span>
 
 @code {
     [Parameter] public string? Name { get; set; }
     [Parameter] public string? Email { get; set; }
     [Parameter] public bool Small { get; set; }
+
+    /// <summary>Avatar colors are the mode's lane colors, so the initials (<c>--gf-on-lane</c>) stay readable on them.</summary>
+    [CascadingParameter(Name = "IsDark")] public bool IsDark { get; set; } = true;
 }

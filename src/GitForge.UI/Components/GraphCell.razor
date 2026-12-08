@@ -3,7 +3,7 @@
     var g = Geometry;
     var cx = g.X(Row.NodeLane);
     var cy = g.RowHeight / 2;
-    var color = Avatars.LaneColor(Row.NodeColorIndex);
+    var color = Avatars.LaneColor(Row.NodeColorIndex, IsDark);
 }
 @* With labels right of the graph, the SVG spans the column so the connector can reach its right edge. *@
 <svg class="gf-graph" width="@(HasRefs && RefsOnRight ? "100%" : F(g.Width(Math.Max(Row.LaneCount, WipLane + 1))))" height="@F(g.RowHeight)" aria-hidden="true">
@@ -23,7 +23,7 @@
     }
     @foreach (var e in Row.Edges)
     {
-        <path d="@g.PathFor(e, Row.NodeLane)" stroke="@Avatars.LaneColor(e.ColorIndex)" />
+        <path d="@g.PathFor(e, Row.NodeLane)" stroke="@Avatars.LaneColor(e.ColorIndex, IsDark)" />
     }
     @if (Row.Commit.IsMerge)
     {
@@ -43,6 +43,8 @@
 
 @code {
     public static readonly GraphGeometry Geometry = new(LaneWidth: 22, RowHeight: 32, NodeRadius: 10);
+
+    [CascadingParameter(Name = "IsDark")] public bool IsDark { get; set; } = true;
 
     [Parameter, EditorRequired] public GraphRow Row { get; set; } = default!;
     [Parameter] public bool IsHead { get; set; }
