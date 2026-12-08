@@ -197,6 +197,49 @@ public class BranchCleanupTests
     }
 
     [Fact]
+    public async Task Worktree_LockKeepsItUntilUnlocked()
+    {
+        await using var t = await TempRepo.CreateAsync();
+        t.Write("a.txt", "a\n");
+        await t.CommitAllAsync("init");
+        var repo = await t.OpenAsync();
+        var folder = Path.Combine(Path.GetTempPath(), $"gitforge-wt-{Guid.NewGuid():N}");
+        try
+        {
+            await t.GitAsync("worktree", "add", "-q", "--detach", folder, "main");
+
+            // A reason that looks like an option is still just the reason.
+            await repo.Worktrees.LockAsync(folder, "--agent task");
+            var locked = (await repo.Worktrees.ListAsync()).Single(w => !w.IsMain);
+            Assert.True(locked.IsLocked);
+            Assert.Equal("--agent task", locked.LockReason);
+
+            // One --force does not override a lock.
+            await Assert.ThrowsAsync<GitCommandException>(() => repo.Worktrees.RemoveAsync(folder, force: true));
+            Assert.True(Directory.Exists(folder));
+
+            await repo.Worktrees.UnlockAsync(folder);
+            Assert.False((await repo.Worktrees.ListAsync()).Single(w => !w.IsMain).IsLocked);
+
+            await repo.Worktrees.LockAsync(folder, null);
+            var noReason = (await repo.Worktrees.ListAsync()).Single(w => !w.IsMain);
+            Assert.True(noReason.IsLocked);
+            Assert.Null(noReason.LockReason);
+
+            await repo.Worktrees.UnlockAsync(folder);
+            await repo.Worktrees.RemoveAsync(folder, force: false);
+            Assert.Single(await repo.Worktrees.ListAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                await t.GitAsync("worktree", "remove", "-f", "-f", folder);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Worktree_HasChangesSeesEditsAndUntrackedFiles()
     {
         await using var t = await TempRepo.CreateAsync();

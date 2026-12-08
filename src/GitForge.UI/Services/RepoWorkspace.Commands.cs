@@ -162,15 +162,16 @@ public sealed partial class RepoWorkspace
 
     /// <summary>
     /// Deletes the stale branches and removes the stale worktrees chosen in the cleanup dialog. A branch checked out in
-    /// another worktree has that worktree removed first. A worktree is removed only when nothing in it is uncommitted and
-    /// it is still where it was checked; a branch that moved since it was checked is kept.
+    /// another worktree has that worktree removed first. Each worktree is removed only as far as it was checked and
+    /// confirmed (see <see cref="BranchCleanup.RemoveWorktreeAsync"/>); a branch that moved since it was checked is kept.
     /// </summary>
-    public async Task CleanUpAsync(IReadOnlyList<BranchCleanupItem> items, IReadOnlyList<WorktreeInfo> worktrees)
+    public async Task CleanUpAsync(IReadOnlyList<BranchCleanupItem> items, IReadOnlyList<WorktreeCleanupItem> worktrees)
     {
         if (items.Count == 0 && worktrees.Count == 0) return;
+        var allWorktrees = worktrees.Concat(items.Select(i => i.Worktree).OfType<WorktreeCleanupItem>()).ToList();
 
         // A tab open on a worktree holds its folder open.
-        foreach (var path in items.Select(i => i.Worktree?.Path).OfType<string>().Concat(worktrees.Select(w => w.Path)))
+        foreach (var path in allWorktrees.Select(w => w.Worktree.Path))
         {
             if (_sessions.FirstOrDefault(s => GitOutput.SamePath(s.Path, path)) is { } tab && tab != _active) await CloseTabAsync(tab);
         }
@@ -189,25 +190,27 @@ public sealed partial class RepoWorkspace
         {
             try
             {
-                foreach (var checkedWorktree in worktrees)
+                // Missing folders go in one prune when that forgets only what was chosen; otherwise one at a time below.
+                try
                 {
-                    progress.Report(checkedWorktree.Name);
+                    var pruned = await BranchCleanup.PruneChosenAsync(r.Worktrees, allWorktrees);
+                    removed.AddRange(worktrees.Select(w => w.Worktree.Path).Where(p => pruned.Any(q => GitOutput.SamePath(p, q))));
+                }
+                catch (GitCommandException)
+                {
+                    // Each is then forgotten on its own below, which reports its own error.
+                }
+
+                foreach (var item in worktrees)
+                {
+                    progress.Report(item.Worktree.Name);
                     try
                     {
-                        // Re-read it: commits made in it since the check would be lost with it.
-                        var worktree = (await r.Worktrees.ListAsync()).FirstOrDefault(w => GitOutput.SamePath(w.Path, checkedWorktree.Path));
-                        if (worktree is null) continue; // already gone
-                        if (worktree.HeadSha != checkedWorktree.HeadSha || worktree.Branch != checkedWorktree.Branch)
-                        {
-                            throw new InvalidOperationException("It has a different commit checked out than when it was checked. Review it again.");
-                        }
-
-                        await RemoveCleanWorktreeAsync(r, worktree);
-                        removed.Add(worktree.Path);
+                        if (await BranchCleanup.RemoveWorktreeAsync(r.Worktrees, item) != WorktreeRemoval.AlreadyGone) removed.Add(item.Worktree.Path);
                     }
                     catch (Exception ex) when (ex is GitCommandException or InvalidOperationException or IOException or UnauthorizedAccessException)
                     {
-                        kept.Add($"The worktree {checkedWorktree.Path} was not removed. {Reason(ex)}");
+                        kept.Add($"The worktree {item.Worktree.Path} was not removed. {Reason(ex)}");
                     }
                 }
 
@@ -218,11 +221,11 @@ public sealed partial class RepoWorkspace
                     {
                         try
                         {
-                            if (await RemoveCleanWorktreeAsync(r, worktree)) removed.Add(worktree.Path);
+                            if (await BranchCleanup.RemoveWorktreeAsync(r.Worktrees, worktree) == WorktreeRemoval.Removed) removed.Add(worktree.Worktree.Path);
                         }
                         catch (Exception ex) when (ex is GitCommandException or InvalidOperationException or IOException or UnauthorizedAccessException)
                         {
-                            kept.Add($"{item.Branch}: its worktree {worktree.Path} was not removed. {Reason(ex)}");
+                            kept.Add($"{item.Branch}: its worktree {worktree.Worktree.Path} was not removed. {Reason(ex)}");
                             continue;
                         }
                     }
@@ -261,32 +264,6 @@ public sealed partial class RepoWorkspace
             var title = worktrees.Count == 0 ? "Some branches were kept" : items.Count == 0 ? "Some worktrees were kept" : "Some branches or worktrees were kept";
             await _dialogs.ShowMessageBoxAsync(title, new MarkupString($"<ul class=\"gf-message-list\">{list}</ul>"), yesText: "OK");
         }
-    }
-
-    /// <summary>Removes a linked worktree that has nothing uncommitted. False when only git's record of it was left (its folder was already gone).</summary>
-    private static async Task<bool> RemoveCleanWorktreeAsync(IGitRepository r, WorktreeInfo worktree)
-    {
-        if (worktree.IsMain) throw new InvalidOperationException("It is checked out in the main folder of this repository.");
-        if (worktree.IsLocked) throw new InvalidOperationException($"The worktree is locked{(string.IsNullOrWhiteSpace(worktree.LockReason) ? null : $" ({worktree.LockReason})")}. Unlock it with git worktree unlock first.");
-        if (worktree.IsPrunable || !Directory.Exists(worktree.Path))
-        {
-            // Forgets just this one (git worktree prune would forget every worktree whose folder is missing), if git still lists it.
-            if ((await r.Worktrees.ListAsync()).Any(w => GitOutput.SamePath(w.Path, worktree.Path))) await r.Worktrees.RemoveAsync(worktree.Path, force: false);
-            return false;
-        }
-
-        if (await r.Worktrees.HasChangesAsync(worktree.Path)) throw new InvalidOperationException("It has uncommitted changes.");
-        try
-        {
-            await r.Worktrees.RemoveAsync(worktree.Path, force: false);
-        }
-        catch (GitCommandException ex) when (ex.GitMessage.Contains("containing submodules", StringComparison.Ordinal))
-        {
-            // Checked clean just above, submodules included; git refuses only because of how it removes submodules.
-            await r.Worktrees.RemoveAsync(worktree.Path, force: true);
-        }
-
-        return true;
     }
 
     /// <summary>Undo for a cleanup: recreates the deleted branches where they were.</summary>

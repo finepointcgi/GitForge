@@ -1,3 +1,4 @@
+using GitForge.Core.Abstractions;
 using GitForge.Core.Models;
 
 namespace GitForge.UI.Services;
@@ -6,7 +7,56 @@ namespace GitForge.UI.Services;
 /// A stale branch chosen for deletion, as it was checked: it is deleted only if it still points at <see cref="TipSha"/>.
 /// When another worktree has it checked out, that worktree is removed first.
 /// </summary>
-public sealed record BranchCleanupItem(string Branch, string TipSha, WorktreeInfo? Worktree);
+public sealed record BranchCleanupItem(string Branch, string TipSha, WorktreeCleanupItem? Worktree);
+
+/// <summary>
+/// What removing a linked worktree would lose, as Clean up found it: uncommitted changes, and commits that only its
+/// detached HEAD holds. <see cref="CheckFailed"/>: git could not read it, so it is treated as having changes.
+/// </summary>
+public sealed record WorktreeCheck(bool HasChanges, bool CheckFailed, int LostCommits)
+{
+    public static readonly WorktreeCheck Clean = new(false, false, 0);
+
+    /// <summary>Removing it needs git's --force, which discards anything uncommitted in it.</summary>
+    public bool DiscardsChanges => HasChanges || CheckFailed;
+}
+
+/// <summary>
+/// A worktree chosen for removal, as it was checked. It is removed only as far as was shown: uncommitted changes are
+/// discarded only when the check found them (or could not tell), and it is unlocked only when it was locked then.
+/// </summary>
+public sealed record WorktreeCleanupItem(WorktreeInfo Worktree, WorktreeCheck Check)
+{
+    /// <summary>Removing it loses work for good or overrides a lock, so the user confirms it first.</summary>
+    public bool NeedsConfirmation => Risks.Count > 0;
+
+    /// <summary>What removing it loses or overrides, such as "uncommitted changes" or "locked: reason"; empty when nothing.</summary>
+    public IReadOnlyList<string> Risks
+    {
+        get
+        {
+            var risks = new List<string>();
+            if (Check.HasChanges) risks.Add("uncommitted changes");
+            else if (Check.CheckFailed) risks.Add("could not be checked for changes");
+            if (Check.LostCommits > 0) risks.Add($"{Check.LostCommits} {(Check.LostCommits == 1 ? "commit" : "commits")} on no branch");
+            if (Worktree.IsLocked) risks.Add(string.IsNullOrWhiteSpace(Worktree.LockReason) ? "locked" : $"locked: {Worktree.LockReason}");
+            return risks;
+        }
+    }
+}
+
+/// <summary>How <see cref="BranchCleanup.RemoveWorktreeAsync"/> ended.</summary>
+public enum WorktreeRemoval
+{
+    /// <summary>Git no longer lists it.</summary>
+    AlreadyGone,
+
+    /// <summary>Its folder was already missing; git's record of it was dropped.</summary>
+    Forgotten,
+
+    /// <summary>Its folder was deleted and git's record of it dropped.</summary>
+    Removed,
+}
 
 /// <summary>What the Clean up button offers: stale branches and stale worktrees (see <see cref="BranchCleanup.Suggest"/>).</summary>
 public sealed record CleanupSuggestions(IReadOnlyList<BranchHead> Branches, IReadOnlyList<WorktreeInfo> Worktrees)
@@ -93,16 +143,163 @@ public static class BranchCleanup
 
     /// <summary>
     /// Linked worktrees worth removing: ones whose folder was deleted (git lists them as prunable) and ones on a detached HEAD,
-    /// usually left from checking out a commit. Left out: the main worktree, the one open here, locked ones (someone asked
-    /// git to keep them), and ones holding one of <paramref name="staleBranches"/>, which are cleaned up with that branch.
+    /// left from checking out a commit or by tools that work in their own worktrees. Locked ones are included; Clean up asks
+    /// before unlocking them. Left out: the main worktree, the one open here, and ones holding one of
+    /// <paramref name="staleBranches"/>, which are cleaned up with that branch.
     /// </summary>
     public static IReadOnlyList<WorktreeInfo> StaleWorktrees(IReadOnlyList<WorktreeInfo> worktrees, IEnumerable<string> staleBranches)
     {
         var held = staleBranches.ToHashSet(StringComparer.Ordinal);
         return worktrees
-            .Where(w => !w.IsMain && !w.IsCurrent && !w.IsBare && !w.IsLocked && (w.IsPrunable || w.Branch is null))
+            .Where(w => !w.IsMain && !w.IsCurrent && !w.IsBare && (w.IsPrunable || w.Branch is null))
             .Where(w => w.Branch is null || !held.Contains(w.Branch))
             .ToList();
+    }
+
+    /// <summary>
+    /// Checks what removing <paramref name="worktree"/> would lose: uncommitted changes when its folder exists, and for a
+    /// detached one, commits on no branch, tag, or remote branch. If git cannot read it, it counts as having changes.
+    /// </summary>
+    public static async Task<WorktreeCheck> CheckWorktreeAsync(IWorktreeOperations worktrees, WorktreeInfo worktree, CancellationToken ct = default)
+    {
+        bool changes = false, failed = false;
+        var lost = 0;
+        try
+        {
+            if (!worktree.IsPrunable && Directory.Exists(worktree.Path)) changes = await worktrees.HasChangesAsync(worktree.Path, ct);
+        }
+        catch (GitCommandException)
+        {
+            failed = true;
+        }
+
+        try
+        {
+            if (worktree is { Branch: null, HeadSha: { } head }) lost = await worktrees.CountCommitsOnNoBranchAsync(head, ct);
+        }
+        catch (GitCommandException)
+        {
+            failed = true;
+        }
+
+        return new WorktreeCheck(changes, failed, lost);
+    }
+
+    /// <summary>
+    /// Forgets the chosen worktrees whose folders are missing with one <c>git worktree prune</c>, when every worktree it would
+    /// forget was chosen, unchanged since it was checked. Returns the paths it forgot; empty when it did not run. Unlike
+    /// <c>git worktree remove</c>, prune also drops entries whose path git can no longer match, such as ones whose
+    /// <c>.git</c> file was deleted.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> PruneChosenAsync(IWorktreeOperations worktrees, IReadOnlyCollection<WorktreeCleanupItem> chosen, CancellationToken ct = default)
+    {
+        var prunable = (await worktrees.ListAsync(ct)).Where(w => w.IsPrunable).ToList();
+        if (prunable.Count == 0 || !prunable.All(w => chosen.Any(c => GitOutput.SamePath(c.Worktree.Path, w.Path) && c.Worktree.HeadSha == w.HeadSha && c.Worktree.Branch == w.Branch)))
+        {
+            return [];
+        }
+
+        await worktrees.PruneAsync(ct);
+        var left = await worktrees.ListAsync(ct);
+        return prunable.Where(p => !left.Any(w => GitOutput.SamePath(w.Path, p.Path))).Select(p => p.Path).ToList();
+    }
+
+    /// <summary>
+    /// Removes a worktree chosen in Clean up, only as far as it was checked: uncommitted changes are discarded only when the
+    /// check found them, and a lock it had then is lifted first (and put back if removing fails). Throws
+    /// <see cref="InvalidOperationException"/> when it changed since: another commit checked out, locked since, or changes
+    /// made in it since a check that found none.
+    /// </summary>
+    public static async Task<WorktreeRemoval> RemoveWorktreeAsync(IWorktreeOperations worktrees, WorktreeCleanupItem item, CancellationToken ct = default)
+    {
+        var seen = item.Worktree;
+        var worktree = (await worktrees.ListAsync(ct)).FirstOrDefault(w => GitOutput.SamePath(w.Path, seen.Path));
+        if (worktree is null) return WorktreeRemoval.AlreadyGone;
+        if (worktree.IsMain) throw new InvalidOperationException("It is the main folder of this repository.");
+        if (worktree.IsCurrent) throw new InvalidOperationException("It is open in GitForge.");
+        if (worktree.HeadSha != seen.HeadSha || worktree.Branch != seen.Branch)
+        {
+            throw new InvalidOperationException("It has a different commit checked out than when it was checked. Review it again.");
+        }
+
+        if (worktree.IsLocked && !seen.IsLocked) throw new InvalidOperationException("It was locked after it was checked.");
+
+        var missing = worktree.IsPrunable || !Directory.Exists(worktree.Path);
+        var force = item.Check.DiscardsChanges;
+        if (!missing && !force && await worktrees.HasChangesAsync(worktree.Path, ct))
+        {
+            throw new InvalidOperationException("It has uncommitted changes made since it was checked.");
+        }
+
+        if (worktree.IsLocked) await worktrees.UnlockAsync(worktree.Path, ct);
+        try
+        {
+            if (missing)
+            {
+                // Forgets just this one; git worktree prune would forget every worktree whose folder is missing.
+                await worktrees.RemoveAsync(worktree.Path, force: false, ct);
+                return WorktreeRemoval.Forgotten;
+            }
+
+            try
+            {
+                await worktrees.RemoveAsync(worktree.Path, force, ct);
+            }
+            catch (GitCommandException ex) when (!force && ex.GitMessage.Contains("containing submodules", StringComparison.Ordinal))
+            {
+                // Checked clean just above, submodules included; git refuses only because of how it removes submodules.
+                await worktrees.RemoveAsync(worktree.Path, force: true, ct);
+            }
+
+            return WorktreeRemoval.Removed;
+        }
+        catch (Exception) when (worktree.IsLocked)
+        {
+            await RelockAsync(worktrees, worktree);
+            throw;
+        }
+    }
+
+    /// <summary>A row's risks as one sentence: "Uncommitted changes, locked: reason."; empty when there are none.</summary>
+    public static string Sentence(IReadOnlyList<string> risks)
+    {
+        var text = string.Join(", ", risks).TrimEnd('.');
+        return text.Length == 0 ? text : $"{char.ToUpperInvariant(text[0])}{text[1..]}.";
+    }
+
+    /// <summary>What confirming the removal of <paramref name="risky"/> means, naming only what applies to them.</summary>
+    public static string ConfirmationText(IReadOnlyCollection<WorktreeCleanupItem> risky)
+    {
+        var parts = new List<string>();
+        if (risky.Any(w => w.Check.DiscardsChanges)) parts.Add("uncommitted changes are discarded");
+        if (risky.Any(w => w.Check.LostCommits > 0)) parts.Add("commits on no branch are lost");
+        if (risky.Any(w => w.Worktree.IsLocked)) parts.Add("locks are lifted");
+        const string first = "Removed worktrees cannot be restored.";
+        var what = parts.Count switch
+        {
+            0 => null,
+            1 => parts[0],
+            2 => $"{parts[0]} and {parts[1]}",
+            _ => $"{parts[0]}, {parts[1]}, and {parts[2]}",
+        };
+        var keep = risky.Any(w => w.Check.LostCommits > 0) ? " To keep those commits, cancel and create a branch on them first." : null;
+        return what is null ? first : $"{first} {char.ToUpperInvariant(what[0])}{what[1..]}.{keep}";
+    }
+
+    /// <summary>Puts back a lock lifted for a removal that failed, if git still lists the worktree.</summary>
+    private static async Task RelockAsync(IWorktreeOperations worktrees, WorktreeInfo worktree)
+    {
+        try
+        {
+            if ((await worktrees.ListAsync()).Any(w => GitOutput.SamePath(w.Path, worktree.Path) && !w.IsLocked))
+            {
+                await worktrees.LockAsync(worktree.Path, worktree.LockReason);
+            }
+        }
+        catch (GitCommandException)
+        {
+            // Best effort: the removal's own error is what the user needs to see.
+        }
     }
 
     /// <summary>Everything the Clean up button suggests, from the snapshot, the worktree list, and the last merged check.</summary>

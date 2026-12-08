@@ -1,4 +1,7 @@
+using GitForge.Core.Abstractions;
 using GitForge.Core.Models;
+using GitForge.Git;
+using GitForge.Git.Cli;
 using GitForge.UI.Services;
 
 namespace GitForge.UI.Tests;
@@ -91,7 +94,7 @@ public class BranchCleanupTests
     }
 
     [Fact]
-    public void StaleWorktrees_ListsFolderDeletedAndDetachedLinkedWorktrees()
+    public void StaleWorktrees_ListsFolderDeletedDetachedAndLockedLinkedWorktrees()
     {
         var worktrees = new[]
         {
@@ -100,12 +103,45 @@ public class BranchCleanupTests
             Worktree("detached", null),
             Worktree("deleted", "topic", prunable: true),
             Worktree("deleted-detached", null, prunable: true),
-            Worktree("locked", null, locked: true, prunable: true),   // git keeps locked worktrees
+            Worktree("locked", null, locked: true),                   // offered; Clean up asks before unlocking it
+            Worktree("locked-branch", "feature/y", locked: true),     // a live branch, not stale
             Worktree("active", "feature/x"),
             Worktree("holds-stale", "feature/gone", prunable: true),  // cleaned up with its branch
         };
 
-        Assert.Equal(["detached", "deleted", "deleted-detached"], BranchCleanup.StaleWorktrees(worktrees, ["feature/gone"]).Select(w => w.Name));
+        Assert.Equal(["detached", "deleted", "deleted-detached", "locked"], BranchCleanup.StaleWorktrees(worktrees, ["feature/gone"]).Select(w => w.Name));
+    }
+
+    [Fact]
+    public void WorktreeCleanupItem_NamesWhatRemovingLosesAndAsksOnlyThen()
+    {
+        var detached = Worktree("wt", null);
+        var clean = new WorktreeCleanupItem(detached, WorktreeCheck.Clean);
+        Assert.Empty(clean.Risks);
+        Assert.False(clean.NeedsConfirmation);
+        Assert.Equal(string.Empty, BranchCleanup.Sentence(clean.Risks));
+
+        var dirty = new WorktreeCleanupItem(detached, new WorktreeCheck(HasChanges: true, CheckFailed: false, LostCommits: 2));
+        Assert.Equal(["uncommitted changes", "2 commits on no branch"], dirty.Risks);
+        Assert.True(dirty.NeedsConfirmation);
+        Assert.True(dirty.Check.DiscardsChanges);
+        Assert.Equal("Uncommitted changes, 2 commits on no branch.", BranchCleanup.Sentence(dirty.Risks));
+
+        var unreadable = new WorktreeCleanupItem(detached, new WorktreeCheck(HasChanges: false, CheckFailed: true, LostCommits: 0));
+        Assert.Equal(["could not be checked for changes"], unreadable.Risks);
+        Assert.True(unreadable.Check.DiscardsChanges);
+
+        var locked = new WorktreeCleanupItem(detached with { IsLocked = true, LockReason = "codex task." }, WorktreeCheck.Clean);
+        Assert.Equal(["locked: codex task."], locked.Risks);
+        Assert.True(locked.NeedsConfirmation);
+        Assert.False(locked.Check.DiscardsChanges);
+        Assert.Equal("Locked: codex task.", BranchCleanup.Sentence(locked.Risks));
+        Assert.Equal(["locked"], new WorktreeCleanupItem(detached with { IsLocked = true }, WorktreeCheck.Clean).Risks);
+
+        Assert.Equal("Removed worktrees cannot be restored. Locks are lifted.", BranchCleanup.ConfirmationText([locked]));
+        Assert.Equal(
+            "Removed worktrees cannot be restored. Uncommitted changes are discarded, commits on no branch are lost, and locks are lifted. To keep those commits, cancel and create a branch on them first.",
+            BranchCleanup.ConfirmationText([dirty, locked]));
     }
 
     [Fact]
@@ -132,4 +168,229 @@ public class BranchCleanupTests
     [InlineData("", null)]
     public void RemoteDefault_ReadsSymbolicRefOutput(string output, string? expected) =>
         Assert.Equal(expected, BranchCleanup.RemoteDefault(output));
+
+    // ---------- Removing worktrees, against real git ----------
+
+    [Fact]
+    public async Task RemoveWorktree_RemovesACleanDetachedWorktreeButNeverTheMainOne()
+    {
+        await using var s = await Scratch.CreateAsync();
+        var wt = await s.AddDetachedAsync("agent-1");
+        var listed = await s.Worktrees.ListAsync();
+        Assert.Equal([wt], BranchCleanup.StaleWorktrees(listed, []));
+        var check = await BranchCleanup.CheckWorktreeAsync(s.Worktrees, wt);
+        Assert.Equal(WorktreeCheck.Clean, check);
+        Assert.False(new WorktreeCleanupItem(wt, check).NeedsConfirmation);
+
+        var main = listed.Single(w => w.IsMain);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => BranchCleanup.RemoveWorktreeAsync(s.Worktrees, new(main, WorktreeCheck.Clean)));
+
+        Assert.Equal(WorktreeRemoval.Removed, await BranchCleanup.RemoveWorktreeAsync(s.Worktrees, new(wt, check)));
+        Assert.Null(await s.FindAsync("agent-1"));
+        Assert.False(Directory.Exists(wt.Path));
+        Assert.Equal(WorktreeRemoval.AlreadyGone, await BranchCleanup.RemoveWorktreeAsync(s.Worktrees, new(wt, check)));
+    }
+
+    [Fact]
+    public async Task RemoveWorktree_DiscardsUncommittedChangesOnlyWhenTheCheckFoundThem()
+    {
+        await using var s = await Scratch.CreateAsync();
+        var wt = await s.AddDetachedAsync("dirty");
+        var checkedClean = await BranchCleanup.CheckWorktreeAsync(s.Worktrees, wt);
+        await File.WriteAllTextAsync(Path.Combine(wt.Path, "a.txt"), "edited\n");
+        await File.WriteAllTextAsync(Path.Combine(wt.Path, "new.txt"), "untracked\n");
+
+        // Checked clean, changed since: kept, changes and all.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => BranchCleanup.RemoveWorktreeAsync(s.Worktrees, new(wt, checkedClean)));
+        Assert.Contains("uncommitted changes", ex.Message, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(wt.Path, "new.txt")));
+
+        var check = await BranchCleanup.CheckWorktreeAsync(s.Worktrees, wt);
+        Assert.Equal(new WorktreeCheck(HasChanges: true, CheckFailed: false, LostCommits: 0), check);
+        var item = new WorktreeCleanupItem(wt, check);
+        Assert.True(item.NeedsConfirmation);
+        Assert.Equal(WorktreeRemoval.Removed, await BranchCleanup.RemoveWorktreeAsync(s.Worktrees, item));
+        Assert.False(Directory.Exists(wt.Path));
+    }
+
+    [Fact]
+    public async Task RemoveWorktree_KeepsADetachedWorktreeWhoseHeadMovedAndCountsCommitsOnNoBranch()
+    {
+        await using var s = await Scratch.CreateAsync();
+        var wt = await s.AddDetachedAsync("moved");
+        Assert.Equal(WorktreeCheck.Clean, await BranchCleanup.CheckWorktreeAsync(s.Worktrees, wt));
+        await Scratch.RunAsync(wt.Path, "commit", "-q", "--allow-empty", "-m", "only here");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => BranchCleanup.RemoveWorktreeAsync(s.Worktrees, new(wt, WorktreeCheck.Clean)));
+        Assert.Contains("different commit", ex.Message, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(wt.Path));
+
+        var now = (await s.FindAsync("moved"))!;
+        var check = await BranchCleanup.CheckWorktreeAsync(s.Worktrees, now);
+        Assert.Equal(new WorktreeCheck(HasChanges: false, CheckFailed: false, LostCommits: 1), check);
+        Assert.Equal(["1 commit on no branch"], new WorktreeCleanupItem(now, check).Risks);
+        Assert.Equal(WorktreeRemoval.Removed, await BranchCleanup.RemoveWorktreeAsync(s.Worktrees, new(now, check)));
+    }
+
+    [Fact]
+    public async Task RemoveWorktree_UnlocksOnlyWhatWasLockedWhenChecked()
+    {
+        await using var s = await Scratch.CreateAsync();
+        var wt = await s.AddDetachedAsync("locked");
+        await s.Worktrees.LockAsync(wt.Path, "agent task");
+        var locked = (await s.FindAsync("locked"))!;
+        Assert.Equal((true, "agent task"), (locked.IsLocked, locked.LockReason));
+        Assert.Equal([locked], BranchCleanup.StaleWorktrees(await s.Worktrees.ListAsync(), []));
+
+        // Locked after it was checked: kept, still locked.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => BranchCleanup.RemoveWorktreeAsync(s.Worktrees, new(wt, WorktreeCheck.Clean)));
+        Assert.Contains("locked", ex.Message, StringComparison.Ordinal);
+        Assert.True((await s.FindAsync("locked"))!.IsLocked);
+
+        var item = new WorktreeCleanupItem(locked, await BranchCleanup.CheckWorktreeAsync(s.Worktrees, locked));
+        Assert.Equal(["locked: agent task"], item.Risks);
+        Assert.Equal(WorktreeRemoval.Removed, await BranchCleanup.RemoveWorktreeAsync(s.Worktrees, item));
+        Assert.Null(await s.FindAsync("locked"));
+
+        // Locked with its folder gone: git does not list it as prunable, but it can still be unlocked and forgotten.
+        var far = await s.AddDetachedAsync("far");
+        await s.Worktrees.LockAsync(far.Path, null);
+        Directory.Delete(far.Path, recursive: true);
+        far = (await s.FindAsync("far"))!;
+        Assert.Equal((true, false), (far.IsLocked, far.IsPrunable));
+        Assert.Equal(WorktreeRemoval.Forgotten, await BranchCleanup.RemoveWorktreeAsync(s.Worktrees, new(far, WorktreeCheck.Clean)));
+        Assert.Single(await s.Worktrees.ListAsync());
+    }
+
+    [Fact]
+    public async Task RemoveWorktree_PutsTheLockBackWhenRemovingFails()
+    {
+        await using var s = await Scratch.CreateAsync();
+        var wt = await s.AddDetachedAsync("busy");
+        await s.Worktrees.LockAsync(wt.Path, "in use");
+        var locked = (await s.FindAsync("busy"))!;
+
+        await Assert.ThrowsAsync<IOException>(() => BranchCleanup.RemoveWorktreeAsync(new RemoveFails(s.Worktrees), new(locked, WorktreeCheck.Clean)));
+        var after = (await s.FindAsync("busy"))!;
+        Assert.Equal((true, "in use"), (after.IsLocked, after.LockReason));
+        Assert.True(Directory.Exists(wt.Path));
+    }
+
+    [Fact]
+    public async Task PruneChosen_ForgetsMissingWorktreesOnlyWhenEveryOneWasChosen()
+    {
+        await using var s = await Scratch.CreateAsync();
+        var gone = await s.AddDetachedAsync("gone");
+        var other = await s.AddDetachedAsync("other");
+        var broken = await s.AddDetachedAsync("broken");
+        Directory.Delete(gone.Path, recursive: true);
+        Directory.Delete(other.Path, recursive: true);
+        File.Delete(Path.Combine(broken.Path, ".git")); // the folder stays, but git can no longer reach it
+
+        var missing = (await s.Worktrees.ListAsync()).Where(w => w.IsPrunable).ToList();
+        Assert.Equal(["broken", "gone", "other"], missing.Select(w => w.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(missing, BranchCleanup.StaleWorktrees(await s.Worktrees.ListAsync(), []).OrderBy(w => w.Name, StringComparer.Ordinal));
+        foreach (var w in missing) Assert.Equal(WorktreeCheck.Clean, await BranchCleanup.CheckWorktreeAsync(s.Worktrees, w));
+
+        // "other" was not chosen, and prune would forget it too: it does not run.
+        var chosen = missing.Where(w => w.Name != "other").Select(w => new WorktreeCleanupItem(w, WorktreeCheck.Clean)).ToList();
+        Assert.Empty(await BranchCleanup.PruneChosenAsync(s.Worktrees, chosen));
+        Assert.Equal(3, (await s.Worktrees.ListAsync()).Count(w => w.IsPrunable));
+
+        // One at a time instead. git worktree remove cannot match the one whose .git file is gone.
+        Assert.Equal(WorktreeRemoval.Forgotten, await BranchCleanup.RemoveWorktreeAsync(s.Worktrees, chosen.Single(c => c.Worktree.Name == "gone")));
+        Assert.Null(await s.FindAsync("gone"));
+        await Assert.ThrowsAsync<GitCommandException>(() => BranchCleanup.RemoveWorktreeAsync(s.Worktrees, chosen.Single(c => c.Worktree.Name == "broken")));
+
+        // Every missing one chosen: a single prune forgets them all and leaves the folder that still exists.
+        var rest = (await s.Worktrees.ListAsync()).Where(w => w.IsPrunable).Select(w => new WorktreeCleanupItem(w, WorktreeCheck.Clean)).ToList();
+        var pruned = await BranchCleanup.PruneChosenAsync(s.Worktrees, rest);
+        Assert.Equal(["broken", "other"], pruned.Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Single(await s.Worktrees.ListAsync());
+        Assert.True(Directory.Exists(broken.Path));
+    }
+
+    /// <summary>A scratch repository with one commit on main, opened through the git engine, with linked worktrees beside it.</summary>
+    private sealed class Scratch : IAsyncDisposable
+    {
+        private static readonly GitEngineOptions Options = new() { WatcherDebounce = TimeSpan.FromMilliseconds(50) };
+        private static readonly GitCli Cli = new(Options);
+
+        private Scratch(string root) => Root = root;
+
+        /// <summary>Holds the repository (repo) and its worktrees.</summary>
+        public string Root { get; }
+
+        public string RepoPath => Path.Combine(Root, "repo");
+
+        public IGitRepository Repo { get; private set; } = null!;
+
+        public IWorktreeOperations Worktrees => Repo.Worktrees;
+
+        public static async Task<Scratch> CreateAsync()
+        {
+            var s = new Scratch(Directory.CreateTempSubdirectory("gitforge-cleanup-").FullName);
+            Directory.CreateDirectory(s.RepoPath);
+            await RunAsync(s.RepoPath, "init", "--initial-branch=main", "-q");
+            foreach (var (key, value) in new[] { ("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false"), ("core.autocrlf", "false"), ("core.hooksPath", Path.Combine(s.Root, "no-hooks")) })
+            {
+                await RunAsync(s.RepoPath, "config", key, value);
+            }
+
+            await File.WriteAllTextAsync(Path.Combine(s.RepoPath, "a.txt"), "a\n");
+            await RunAsync(s.RepoPath, "add", "-A");
+            await RunAsync(s.RepoPath, "commit", "-q", "-m", "init");
+            s.Repo = await new GitRepositoryFactory(Cli, Options).OpenAsync(s.RepoPath);
+            return s;
+        }
+
+        public static async Task<string> RunAsync(string dir, params string[] args)
+        {
+            var r = await Cli.RunAsync(new GitCommand(dir, args) { Timeout = TimeSpan.FromMinutes(2) });
+            return r.EnsureSuccess(string.Join(' ', args)).StandardOutput;
+        }
+
+        /// <summary>Adds a worktree detached at main in a folder named <paramref name="name"/>, as git lists it.</summary>
+        public async Task<WorktreeInfo> AddDetachedAsync(string name)
+        {
+            await RunAsync(RepoPath, "worktree", "add", "-q", "--detach", Path.Combine(Root, name), "main");
+            return await FindAsync(name) ?? throw new InvalidOperationException($"git did not list the worktree {name}.");
+        }
+
+        public async Task<WorktreeInfo?> FindAsync(string name) => (await Worktrees.ListAsync()).FirstOrDefault(w => !w.IsMain && w.Name == name);
+
+        public async ValueTask DisposeAsync()
+        {
+            await Repo.DisposeAsync();
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+                Directory.Delete(Root, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best effort cleanup of the temp folder.
+            }
+        }
+    }
+
+    /// <summary>Real worktree operations, except that removing fails the way a folder in use does on Windows.</summary>
+    private sealed class RemoveFails(IWorktreeOperations inner) : IWorktreeOperations
+    {
+        public Task<IReadOnlyList<WorktreeInfo>> ListAsync(CancellationToken cancellationToken = default) => inner.ListAsync(cancellationToken);
+
+        public Task AddAsync(string path, string branch, string? newBranch, CancellationToken cancellationToken = default) => inner.AddAsync(path, branch, newBranch, cancellationToken);
+
+        public Task RemoveAsync(string path, bool force, CancellationToken cancellationToken = default) => throw new IOException("The folder is in use by another process.");
+
+        public Task PruneAsync(CancellationToken cancellationToken = default) => inner.PruneAsync(cancellationToken);
+
+        public Task LockAsync(string path, string? reason, CancellationToken cancellationToken = default) => inner.LockAsync(path, reason, cancellationToken);
+
+        public Task UnlockAsync(string path, CancellationToken cancellationToken = default) => inner.UnlockAsync(path, cancellationToken);
+
+        public Task<bool> HasChangesAsync(string path, CancellationToken cancellationToken = default) => inner.HasChangesAsync(path, cancellationToken);
+
+        public Task<int> CountCommitsOnNoBranchAsync(string commit, CancellationToken cancellationToken = default) => inner.CountCommitsOnNoBranchAsync(commit, cancellationToken);
+    }
 }

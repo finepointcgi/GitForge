@@ -240,6 +240,12 @@ public interface IWorktreeOperations
     /// <summary><c>git worktree prune</c>: forgets worktrees whose folders were deleted.</summary>
     Task PruneAsync(CancellationToken cancellationToken = default);
 
+    /// <summary><c>git worktree lock</c>: keeps the worktree from being pruned, moved, or removed until it is unlocked.</summary>
+    Task LockAsync(string path, string? reason, CancellationToken cancellationToken = default);
+
+    /// <summary><c>git worktree unlock</c>.</summary>
+    Task UnlockAsync(string path, CancellationToken cancellationToken = default);
+
     /// <summary>Whether the worktree at <paramref name="path"/> has uncommitted changes or untracked files, including inside submodules.</summary>
     Task<bool> HasChangesAsync(string path, CancellationToken cancellationToken = default);
 
