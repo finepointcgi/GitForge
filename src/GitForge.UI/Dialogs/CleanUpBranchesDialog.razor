@@ -1,5 +1,7 @@
+@using System.Net
 @implements IDisposable
 @inject RepoWorkspace W
+@inject IDialogService Dialogs
 
 <MudDialog>
     <DialogContent>
@@ -41,12 +43,12 @@
                     <div class="gf-cleanup-note gf-small gf-dim gf-cleanup-none">No stale branches compared with @_base.</div>
                 }
                 @Section("Merged", $"Their work is in {MergedInto}.", _rows.Where(r => !r.IsUnmerged && r.Worktree is null).ToList())
-                @Section("Checked out in a worktree", "Deleting one also removes its worktree folder. Only worktrees without uncommitted changes can be removed; files git ignores there, such as build output, are deleted with it.", _rows.Where(r => r.Worktree is not null).ToList())
+                @Section("Checked out in a worktree", "Deleting one also removes its worktree folder, with files git ignores there, such as build output.", _rows.Where(r => r.Worktree is not null).ToList())
                 @Section("Not merged", $"They have commits whose changes are not in {_base}. Deleting one loses those commits.", _rows.Where(r => r.IsUnmerged && r.Worktree is null).ToList())
                 @WorktreeSection("Worktree folders deleted", "Git still lists these worktrees. Removing one only forgets it; no files change.", _worktrees.Where(w => !w.RemovesFolder).ToList())
-                @WorktreeSection("Detached worktrees", "Checked out on a commit rather than a branch. Removing one deletes its folder, with files git ignores there, such as build output. Only worktrees without uncommitted changes can be removed.", _worktrees.Where(w => w.RemovesFolder).ToList())
+                @WorktreeSection("Detached worktrees", "Checked out on a commit rather than a branch, often by tools that work in their own worktrees. Removing one deletes its folder, with files git ignores there, such as build output.", _worktrees.Where(w => w.RemovesFolder).ToList())
             </div>
-            <p class="gf-small gf-dim">@Keymap.UndoName(W.Settings) restores deleted branches. Removed worktrees cannot be restored.</p>
+            <p class="gf-small gf-dim">@Keymap.UndoName(W.Settings) restores deleted branches. Removed worktrees cannot be restored, so GitForge asks before discarding work in them.</p>
         }
     </DialogContent>
     <DialogActions>
@@ -72,8 +74,14 @@
         public string Name => Check.Branch;
         public bool IsUnmerged => Check.State == BranchMergeState.Unmerged;
 
-        /// <summary>Why it can't be deleted from here (its worktree has uncommitted changes, is locked, …), or null.</summary>
+        /// <summary>Why it can't be deleted from here (it is checked out in the main folder), or null.</summary>
         public string? Blocked { get; set; }
+
+        /// <summary>What removing its worktree would lose, once checked.</summary>
+        public WorktreeCheck WorktreeCheck { get; set; } = WorktreeCheck.Clean;
+
+        /// <summary>Its worktree, as checked, for removal with the branch.</summary>
+        public WorktreeCleanupItem? Item => Worktree is { } w ? new(w, WorktreeCheck) : null;
 
         public bool Selected { get; set; }
 
@@ -86,11 +94,10 @@
     {
         public WorktreeInfo Worktree { get; } = worktree;
 
-        /// <summary>Why it can't be removed from here (uncommitted changes, …), or null.</summary>
-        public string? Blocked { get; set; }
+        /// <summary>What removing it would lose, once checked.</summary>
+        public WorktreeCheck Check { get; set; } = WorktreeCheck.Clean;
 
-        /// <summary>Commits on no branch, tag, or remote branch that removing it would leave unreachable.</summary>
-        public int LostCommits { get; set; }
+        public WorktreeCleanupItem Item => new(Worktree, Check);
 
         public bool Selected { get; set; }
 
@@ -109,9 +116,9 @@
 
     private List<Row> Chosen => _rows.Where(r => r.Selected && r.Blocked is null).ToList();
 
-    private List<WorktreeRow> ChosenWorktrees => _worktrees.Where(w => w.Selected && w.Blocked is null).ToList();
+    private List<WorktreeRow> ChosenWorktrees => _worktrees.Where(w => w.Selected).ToList();
 
-    private bool Risky => Chosen.Any(r => r.IsUnmerged || r.RemovesFolder) || ChosenWorktrees.Any(w => w.LostCommits > 0 || w.RemovesFolder);
+    private bool Risky => Chosen.Any(r => r.IsUnmerged || r.RemovesFolder || r.Item?.NeedsConfirmation == true) || ChosenWorktrees.Any(w => w.RemovesFolder || w.Item.NeedsConfirmation);
 
     private string MergedInto => W.CurrentBranch is { } current && current != _base ? $"{_base} or in {current}" : _base;
 
@@ -174,12 +181,16 @@
             var names = _names;
             var checks = names.Count == 0 ? [] : await Task.Run(() => repo.Branches.CheckMergedAsync(names, baseRef, ct), ct);
             var rows = checks.Select(c => new Row(c, worktrees.FirstOrDefault(w => !w.IsCurrent && w.Branch == c.Branch))).ToList();
-            await Task.WhenAll(rows.Where(r => r.Worktree is not null).Select(async r => r.Blocked = await BlockedAsync(repo, r.Worktree!, ct)));
-            await Task.WhenAll(staleWorktrees.Select(w => CheckWorktreeAsync(repo, w, ct)));
+            foreach (var r in rows.Where(r => r.Worktree is { IsMain: true })) r.Blocked = "checked out in the main folder";
 
-            // Safe ones are ticked; anything that loses commits or deletes a folder is the user's call.
-            foreach (var r in rows) r.Selected = r.Blocked is null && !r.IsUnmerged && !r.RemovesFolder;
-            foreach (var w in staleWorktrees) w.Selected = w.Blocked is null && w.LostCommits == 0 && !w.RemovesFolder;
+            // Tools that work in their own worktrees can leave dozens; check a few at a time.
+            var parallel = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct };
+            await Parallel.ForEachAsync(rows.Where(r => r.Worktree is { IsMain: false }), parallel, async (r, t) => r.WorktreeCheck = await BranchCleanup.CheckWorktreeAsync(repo.Worktrees, r.Worktree!, t));
+            await Parallel.ForEachAsync(staleWorktrees, parallel, async (w, t) => w.Check = await BranchCleanup.CheckWorktreeAsync(repo.Worktrees, w.Worktree, t));
+
+            // Safe ones are ticked; anything that loses work, overrides a lock, or deletes a folder is the user's call.
+            foreach (var r in rows) r.Selected = r.Blocked is null && !r.IsUnmerged && !r.RemovesFolder && r.Item?.NeedsConfirmation != true;
+            foreach (var w in staleWorktrees) w.Selected = !w.Item.NeedsConfirmation && !w.RemovesFolder;
             _rows = rows;
             _worktrees = staleWorktrees;
         }
@@ -196,35 +207,6 @@
 
         _checking = false;
         StateHasChanged();
-    }
-
-    private static async Task CheckWorktreeAsync(IGitRepository repo, WorktreeRow row, CancellationToken ct)
-    {
-        row.Blocked = await BlockedAsync(repo, row.Worktree, ct);
-        if (row.Blocked is not null || row.Worktree is not { Branch: null, HeadSha: { } head }) return;
-        try
-        {
-            row.LostCommits = await repo.Worktrees.CountCommitsOnNoBranchAsync(head, ct);
-        }
-        catch (GitCommandException)
-        {
-            row.Blocked = "worktree could not be read";
-        }
-    }
-
-    private static async Task<string?> BlockedAsync(IGitRepository repo, WorktreeInfo worktree, CancellationToken ct)
-    {
-        if (worktree.IsMain) return "checked out in the main folder";
-        if (worktree.IsLocked) return "worktree is locked";
-        if (worktree.IsPrunable || !Directory.Exists(worktree.Path)) return null;
-        try
-        {
-            return await repo.Worktrees.HasChangesAsync(worktree.Path, ct) ? "uncommitted changes" : null;
-        }
-        catch (GitCommandException)
-        {
-            return "worktree could not be read";
-        }
     }
 
     private RenderFragment Section(string title, string note, List<Row> rows) => @<text>
@@ -250,7 +232,15 @@
                         @if (row.Worktree is { } wt)
                         {
                             <span class="gf-cleanup-path gf-ellipsis" title="@wt.Path">
-                                <span class="@(row.Blocked is not null ? "gf-danger" : "gf-dim")">@(row.Blocked is { } why ? $"Kept: {why}" : row.RemovesFolder ? "Removes" : "Folder already deleted:")</span>
+                                @if (row.Blocked is { } why)
+                                {
+                                    <span class="gf-danger">Kept: @why</span>
+                                }
+                                else
+                                {
+                                    @RiskNote(row.Item!)
+                                    <span class="gf-dim">@(row.RemovesFolder ? "Removes" : "Folder already deleted:")</span>
+                                }
                                 <span class="gf-dim">@ShortPath(wt.Path)</span>
                             </span>
                         }
@@ -263,31 +253,39 @@
     private RenderFragment WorktreeSection(string title, string note, List<WorktreeRow> rows) => @<text>
         @if (rows.Count > 0)
         {
-            var selectable = rows.Where(r => r.Blocked is null).ToList();
-            var all = selectable.Count > 0 && selectable.All(r => r.Selected);
+            var all = rows.All(r => r.Selected);
             <section class="gf-cleanup-section" aria-label="@title">
                 <div class="gf-cleanup-head">
                     <span>@title</span><span class="gf-count">@rows.Count</span>
-                    @if (selectable.Count > 1)
+                    @if (rows.Count > 1)
                     {
-                        <button type="button" class="gf-link-button" @onclick="@(() => selectable.ForEach(r => r.Selected = !all))">@(all ? "Select none" : "Select all")</button>
+                        <button type="button" class="gf-link-button" @onclick="@(() => rows.ForEach(r => r.Selected = !all))">@(all ? "Select none" : "Select all")</button>
                     }
                 </div>
                 <div class="gf-cleanup-note gf-small gf-dim">@note</div>
                 @foreach (var row in rows)
                 {
                     var wt = row.Worktree;
-                    <label class="gf-cleanup-row @(row.Blocked is not null ? "blocked" : null)">
-                        <input type="checkbox" aria-label="@($"Remove the worktree {wt.Name}")" checked="@(row.Selected && row.Blocked is null)" disabled="@(row.Blocked is not null)" @onchange="@(e => row.Selected = e.Value is true)" />
+                    <label class="gf-cleanup-row">
+                        <input type="checkbox" aria-label="@($"Remove the worktree {wt.Name}")" checked="@row.Selected" @onchange="@(e => row.Selected = e.Value is true)" />
                         <span class="gf-cleanup-name gf-ellipsis" title="@wt.Path">@wt.Name</span>
-                        <span class="gf-small @(row.LostCommits > 0 ? "gf-danger" : "gf-dim")">@WorktreeStateText(row)</span>
+                        <span class="gf-small gf-dim">@WorktreeStateText(wt)</span>
                         <span class="gf-cleanup-path gf-ellipsis" title="@wt.Path">
-                            <span class="@(row.Blocked is not null ? "gf-danger" : "gf-dim")">@(row.Blocked is { } why ? $"Kept: {why}" : row.RemovesFolder ? "Removes" : "Forgets")</span>
+                            @RiskNote(row.Item)
+                            <span class="gf-dim">@(row.RemovesFolder ? "Removes" : "Forgets")</span>
                             <span class="gf-dim">@ShortPath(wt.Path)</span>
                         </span>
                     </label>
                 }
             </section>
+        }
+    </text>;
+
+    /// <summary>"Uncommitted changes, locked: reason." in red before the path; nothing when removing it loses nothing.</summary>
+    private static RenderFragment RiskNote(WorktreeCleanupItem item) => @<text>
+        @if (item.Risks is { Count: > 0 } risks)
+        {
+            <span class="gf-danger">@BranchCleanup.Sentence(risks)</span>
         }
     </text>;
 
@@ -298,19 +296,32 @@
         _ => $"{Plural(row.Check.UnmergedCommits, "commit", "commits")} not in {_base}",
     };
 
-    private static string WorktreeStateText(WorktreeRow row) => row switch
+    private static string WorktreeStateText(WorktreeInfo worktree) => worktree switch
     {
-        { LostCommits: > 0 } => $"{Plural(row.LostCommits, "commit", "commits")} on no branch, lost if removed",
-        { Worktree.Branch: { } branch } => branch,
-        { Worktree.HeadSha: { Length: >= 7 } head } => $"detached at {head[..7]}",
+        { Branch: { } branch } => branch,
+        { HeadSha: { Length: >= 7 } head } => $"detached at {head[..7]}",
         _ => "detached",
     };
 
     private async Task DeleteAsync()
     {
-        var items = Chosen.Select(r => new BranchCleanupItem(r.Name, r.Check.TipSha, r.Worktree)).ToList();
-        var worktrees = ChosenWorktrees.Select(w => w.Worktree).ToList();
+        var items = Chosen.Select(r => new BranchCleanupItem(r.Name, r.Check.TipSha, r.Item)).ToList();
+        var worktrees = ChosenWorktrees.Select(w => w.Item).ToList();
         if (items.Count == 0 && worktrees.Count == 0) return;
+
+        // Removed worktrees cannot be restored: work in them is lost only once the user has seen the list and agreed.
+        var risky = worktrees.Concat(items.Select(i => i.Worktree).OfType<WorktreeCleanupItem>()).Where(w => w.NeedsConfirmation).ToList();
+        if (risky.Count > 0)
+        {
+            var list = string.Concat(risky.Select(w =>
+                $"<li><b>{WebUtility.HtmlEncode(w.Worktree.Name)}</b> <span class=\"gf-dim\">{WebUtility.HtmlEncode(ShortPath(w.Worktree.Path))}</span>: {WebUtility.HtmlEncode(string.Join(", ", w.Risks))}</li>"));
+            var confirm = await Dialogs.ShowMessageBoxAsync(
+                risky.Count == 1 ? "Remove this worktree?" : $"Remove {risky.Count} worktrees?",
+                new MarkupString($"<p>{WebUtility.HtmlEncode(BranchCleanup.ConfirmationText(risky))}</p><ul class=\"gf-message-list\">{list}</ul>"),
+                yesText: "Remove anyway", cancelText: "Cancel");
+            if (confirm != true) return;
+        }
+
         Dialog.Close();
         await W.CleanUpAsync(items, worktrees);
     }

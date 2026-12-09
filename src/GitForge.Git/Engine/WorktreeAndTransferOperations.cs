@@ -58,6 +58,17 @@ internal sealed class WorktreeOperations(RepoContext ctx) : IWorktreeOperations
     public Task PruneAsync(CancellationToken cancellationToken = default) =>
         ctx.WriteAsync("worktree prune", ["worktree", "prune"], cancellationToken);
 
+    public Task LockAsync(string path, string? reason, CancellationToken cancellationToken = default)
+    {
+        var args = new List<string> { "worktree", "lock" };
+        if (!string.IsNullOrWhiteSpace(reason)) args.Add("--reason=" + reason);
+        args.AddRange(["--", FullPath(path)]);
+        return ctx.WriteAsync("worktree lock", args, cancellationToken);
+    }
+
+    public Task UnlockAsync(string path, CancellationToken cancellationToken = default) =>
+        ctx.WriteAsync("worktree unlock", ["worktree", "unlock", "--", FullPath(path)], cancellationToken);
+
     public async Task<bool> HasChangesAsync(string path, CancellationToken cancellationToken = default)
     {
         var r = await ctx.RunAsync(["--no-optional-locks", "-C", FullPath(path), "status", "--porcelain", "--ignore-submodules=none", "--untracked-files=normal"], cancellationToken).ConfigureAwait(false);
