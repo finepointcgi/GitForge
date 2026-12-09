@@ -1072,10 +1072,15 @@ public sealed partial class RepoWorkspace : IAsyncDisposable
     }
 
     /// <summary>Logs a failure that a view shows in place of its content, and returns the report for its message and Details link.</summary>
-    public ErrorReport LogError(string operation, Exception ex)
+    public ErrorReport LogError(string operation, Exception ex) => LogReport(operation, ex, LogLevel.Error);
+
+    /// <summary>Logs one failed item of a larger operation, as a warning, and returns its report.</summary>
+    private ErrorReport LogItemFailure(string operation, Exception ex) => LogReport(operation, ex, LogLevel.Warning);
+
+    private ErrorReport LogReport(string operation, Exception ex, LogLevel level)
     {
         var report = ErrorReport.Create(operation, ex, _active?.Path);
-        LogOperationFailed(_log, LogLevel.Error, report.Operation, report.Details);
+        LogOperationFailed(_log, level, report.Operation, report.Details);
         return report;
     }
 

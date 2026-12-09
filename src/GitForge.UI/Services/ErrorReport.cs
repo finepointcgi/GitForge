@@ -231,6 +231,18 @@ public static class FriendlyErrors
         _ => null,
     };
 
+    /// <summary>
+    /// Why one item of a larger operation failed, as a sentence to list after its name ("feature/x: Another Git process is
+    /// using this repository. Try again when it finishes."), or null when the failure isn't recognized.
+    /// </summary>
+    public static string? ItemReason(Exception ex)
+    {
+        var (kind, appMessage) = Classify(ex);
+        var text = (kind == FailureKind.AppMessage ? appMessage : Reason(kind))?.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
+        return $"{char.ToUpperInvariant(text[0])}{text[1..]}{(text[^1] is '.' or '!' or '?' ? null : ".")}";
+    }
+
     /// <summary>Classifies an exception; for <see cref="FailureKind.AppMessage"/> also returns the message to show.</summary>
     public static (FailureKind Kind, string? AppMessage) Classify(Exception ex)
     {
@@ -315,7 +327,8 @@ public static class FriendlyErrors
         if (Has("nothing to commit", "nothing added to commit", "no changes added to commit")) return FailureKind.NothingToCommit;
         if (Has("Filename too long")) return FailureKind.PathTooLong;
         if (Has("No space left on device", "not enough space on the disk")) return FailureKind.DiskFull;
-        if (Has("Permission denied", "unable to unlink", "Device or resource busy", "being used by another process", "Deletion of directory")) return FailureKind.FileInUse;
+        if (Has("Permission denied", "unable to unlink", "Device or resource busy", "being used by another process", "Deletion of directory",
+                "failed to delete", "Directory not empty")) return FailureKind.FileInUse;
         if (Has("not a git repository")) return FailureKind.NotARepository;
         return FailureKind.Other;
     }

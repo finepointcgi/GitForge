@@ -302,6 +302,23 @@ public class FriendlyErrorTests
         Assert.Equal(FailureKind.IndexLocked, ErrorReport.Create("Committing", new AggregateException(GitFailure("fatal: Unable to create 'x/.git/index.lock': File exists."))).Kind);
 
     [Fact]
+    public void ItemReason_IsASentenceToListAfterTheItemsName()
+    {
+        Assert.Equal(
+            "Another Git process is using this repository. Try again when it finishes.",
+            FriendlyErrors.ItemReason(GitFailure("fatal: Unable to create 'x/.git/refs/heads/feature.lock': File exists.")));
+        Assert.Equal("It has uncommitted changes.", FriendlyErrors.ItemReason(Thrown(() => throw new InvalidOperationException("It has uncommitted changes"))));
+        Assert.Null(FriendlyErrors.ItemReason(GitFailure("fatal: something unexpected")));
+        Assert.Null(FriendlyErrors.ItemReason(Thrown(() => _ = Enumerable.Empty<int>().First())));
+    }
+
+    [Theory]
+    [InlineData("error: failed to delete 'C:/repo-wt': Directory not empty")]
+    [InlineData("error: failed to delete 'C:/repo-wt': Permission denied")]
+    public void WorktreeFolderThatCannotBeDeleted_IsAFileInUse(string stderr) =>
+        Assert.Equal(FailureKind.FileInUse, FriendlyErrors.Classify(stderr));
+
+    [Fact]
     public void MissingGit_SaysHowToFixIt() =>
         Assert.Equal("Couldn't fetch: Git wasn't found. Install Git, or set its path in Settings.", ErrorReport.Create("Fetching", new Win32Exception(2)).Message);
 
