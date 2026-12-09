@@ -163,7 +163,7 @@ public static class FriendlyErrors
     /// <summary>Names of operations that start with a plain verb ("Load diff" → "Couldn't load diff").</summary>
     private static readonly HashSet<string> PlainVerbs = new(StringComparer.Ordinal)
     {
-        "Add", "Apply", "Build", "Check", "Clone", "Commit", "Create", "Delete", "Fetch", "Find", "Initialize", "List", "Load",
+        "Add", "Apply", "Build", "Check", "Clone", "Commit", "Compare", "Create", "Delete", "Fetch", "Find", "Initialize", "List", "Load",
         "Merge", "Open", "Pull", "Push", "Read", "Rebase", "Remove", "Rename", "Save", "Scan", "Stage", "Stash", "Update",
     };
 
@@ -311,7 +311,7 @@ public static class FriendlyErrors
         if (Has("is already used by worktree at", "is already checked out at")) return FailureKind.BranchInWorktree;
         if (Has("a branch named '") && Has("already exists")) return FailureKind.BranchExists;
         if (Has("invalid reference:", "not a valid object name", "unknown revision or path", "did not match any file(s) known to git",
-                "bad revision", "Needed a single revision")) return FailureKind.UnknownRevision;
+                "bad revision", "Needed a single revision", "Invalid revision range", "bad object")) return FailureKind.UnknownRevision;
         if (Has("nothing to commit", "nothing added to commit", "no changes added to commit")) return FailureKind.NothingToCommit;
         if (Has("Filename too long")) return FailureKind.PathTooLong;
         if (Has("No space left on device", "not enough space on the disk")) return FailureKind.DiskFull;

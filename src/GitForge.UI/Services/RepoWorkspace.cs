@@ -1071,6 +1071,14 @@ public sealed partial class RepoWorkspace : IAsyncDisposable
         });
     }
 
+    /// <summary>Logs a failure that a view shows in place of its content, and returns the report for its message and Details link.</summary>
+    public ErrorReport LogError(string operation, Exception ex)
+    {
+        var report = ErrorReport.Create(operation, ex, _active?.Path);
+        LogOperationFailed(_log, LogLevel.Error, report.Operation, report.Details);
+        return report;
+    }
+
     public Task ShowErrorDetailsAsync(ErrorReport report) => ErrorDetailsDialog.ShowAsync(_dialogs, report);
 
     public void Info(string message, Severity severity = Severity.Info) => _snackbar.Add(message, severity);

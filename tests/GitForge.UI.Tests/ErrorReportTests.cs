@@ -141,6 +141,14 @@ public class FriendlyErrorTests
             "", FailureKind.UnknownRevision, "Couldn't check out nope: that branch or commit doesn't exist."
         },
         {
+            "Compare", "fatal: Invalid revision range ab4a06b2a6c4d07617057ba504d1ab3715ea89bf..HEAD",
+            "", FailureKind.UnknownRevision, "Couldn't compare: that branch or commit doesn't exist."
+        },
+        {
+            "Read the stash", "fatal: bad object 0123456789abcdef0123456789abcdef01234567",
+            "", FailureKind.UnknownRevision, "Couldn't read the stash: that branch or commit doesn't exist."
+        },
+        {
             "Committing", "", "On branch main\nnothing to commit, working tree clean",
             FailureKind.NothingToCommit, "Couldn't commit: there's nothing to commit."
         },
@@ -176,6 +184,10 @@ public class FriendlyErrorTests
     [InlineData("Cleaning up 2 branches", "Couldn't clean up 2 branches")]
     [InlineData("Load diff", "Couldn't load diff")]
     [InlineData("Open repository", "Couldn't open repository")]
+    [InlineData("Compare", "Couldn't compare")]
+    [InlineData("Compare branches", "Couldn't compare branches")]
+    [InlineData("Read the stash", "Couldn't read the stash")]
+    [InlineData("Check branches", "Couldn't check branches")]
     [InlineData("Blame", "Blame failed")]
     [InlineData("Waiting for merge tool", "Waiting for merge tool failed")]
     [InlineData("Stagingarea", "Stagingarea failed")]

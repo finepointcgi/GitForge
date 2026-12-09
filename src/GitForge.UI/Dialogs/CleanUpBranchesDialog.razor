@@ -24,7 +24,10 @@
         }
         else if (_error is { } error)
         {
-            <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">@error</MudAlert>
+            <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">
+                @error.Message
+                <button type="button" class="gf-link-button" @onclick="@(() => W.ShowErrorDetailsAsync(error))">Details</button>
+            </MudAlert>
         }
         else if (_rows.Count == 0 && _worktrees.Count == 0)
         {
@@ -101,7 +104,7 @@
     private List<Row> _rows = [];
     private List<WorktreeRow> _worktrees = [];
     private bool _checking;
-    private string? _error;
+    private ErrorReport? _error;
     private CancellationTokenSource _cts = new();
 
     private List<Row> Chosen => _rows.Where(r => r.Selected && r.Blocked is null).ToList();
@@ -186,7 +189,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _error = ex is GitCommandException g ? g.GitMessage : ex.Message;
+            _error = W.LogError("Check branches", ex);
             _rows = [];
             _worktrees = [];
         }
