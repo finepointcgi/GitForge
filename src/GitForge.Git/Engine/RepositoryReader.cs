@@ -365,8 +365,9 @@ internal sealed class RepositoryReader(RepoContext ctx) : IRepositoryReader
     public async Task<string?> GetMergeBaseAsync(string a, string b, CancellationToken cancellationToken = default)
     {
         var r = await ctx.RunAsync(["merge-base", BranchOperations.Guard(a), BranchOperations.Guard(b)], cancellationToken, okCodes: [0, 1]).ConfigureAwait(false);
-        var sha = r.StandardOutput.Trim();
-        return r.ExitCode == 0 && sha.Length >= 40 ? sha : null; // exit 1 = no common ancestor
+        if (r.ExitCode == 1) return null; // no common ancestor
+        var sha = r.EnsureSuccess("merge-base").StandardOutput.Trim(); // 128: a revision doesn't exist
+        return sha.Length >= 40 ? sha : null;
     }
 
     public async Task<IReadOnlyList<FileChange>> GetChangesBetweenAsync(string fromRevision, string? toRevision, CancellationToken cancellationToken = default)

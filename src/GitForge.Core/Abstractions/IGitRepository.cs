@@ -61,7 +61,10 @@ public interface IRepositoryReader
     /// <summary>Line-by-line authorship of <paramref name="path"/> at <paramref name="revision"/> (null = working tree).</summary>
     Task<BlameResult> GetBlameAsync(string path, string? revision, CancellationToken cancellationToken = default);
 
-    /// <summary>Best common ancestor of two revisions (<c>git merge-base</c>), or null when they share no history.</summary>
+    /// <summary>
+    /// Best common ancestor of two revisions (<c>git merge-base</c>), or null when they share no history. Throws
+    /// <see cref="GitCommandException"/> when a revision doesn't exist.
+    /// </summary>
     Task<string?> GetMergeBaseAsync(string a, string b, CancellationToken cancellationToken = default);
 
     /// <summary>Files changed from <paramref name="fromRevision"/> to <paramref name="toRevision"/>; null <paramref name="toRevision"/> means the working tree.</summary>

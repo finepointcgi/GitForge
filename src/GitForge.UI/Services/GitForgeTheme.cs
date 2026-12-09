@@ -5,6 +5,7 @@ using GitForge.Git;
 using GitForge.Hosting;
 using GitForge.Platform.Settings;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using MudBlazor;
 using MudBlazor.Services;
 
@@ -359,6 +360,11 @@ public static class UiServiceCollectionExtensions
         services.AddGitForgeGit();
         services.AddGitForgePlatform();
         services.AddGitForgeHosting();
+
+        // Log files beside the settings file, for bug reports; hosts add their own providers too.
+        services.AddLogging();
+        services.AddSingleton(sp => new FileLoggerProvider(FileLoggerProvider.DefaultFolder(sp.GetRequiredService<ISettingsStore>())));
+        services.AddSingleton<ILoggerProvider>(sp => sp.GetRequiredService<FileLoggerProvider>());
         services.AddScoped<RepoWorkspace>();
         services.AddScoped<ShortcutService>();
         services.AddSingleton<IPlatformShell, DefaultPlatformShell>();

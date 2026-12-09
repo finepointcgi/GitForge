@@ -40,7 +40,7 @@ public sealed class GitCli : IGitCli
         if (timeoutCts?.IsCancellationRequested == true) throw new TimeoutException($"{command} timed out after {command.Timeout}.");
 
         var exit = process.ExitCode;
-        return new GitResult(exit, stdoutTask.Result, stderrTask.Result, command.SuccessExitCodes.Contains(exit));
+        return new GitResult(exit, stdoutTask.Result, stderrTask.Result, command.SuccessExitCodes.Contains(exit)) { Command = command.ToString() };
     }
 
     public async IAsyncEnumerable<string> StreamAsync(GitCommand command, char separator = '\n', [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -77,7 +77,7 @@ public sealed class GitCli : IGitCli
         cancellationToken.ThrowIfCancellationRequested();
         if (!command.SuccessExitCodes.Contains(process.ExitCode))
         {
-            throw new GitCommandException(command.ToString(), process.ExitCode, stderr.Trim());
+            throw new GitCommandException(command.ToString(), process.ExitCode, stderr.Trim()) { Command = command.ToString(), StandardError = stderr };
         }
     }
 

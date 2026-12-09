@@ -67,6 +67,7 @@ GitForge.exe C:\src\my-repo
 
 Set `GITFORGE_SETTINGS` to a JSON file path to use alternate settings (portable installs or isolated test runs).
 Set `GITFORGE_TRACE_STARTUP` to a log file path to record startup milestones and step durations (first two minutes only).
+Errors are logged, with credentials removed, to daily files in a `logs` folder beside the settings file (`%APPDATA%\GitForge\logs` by default). Settings › Logs shows the folder, and each error's Details action shows the full report.
 
 Browser dev host for UI work (loopback only, http://127.0.0.1:5199):
 

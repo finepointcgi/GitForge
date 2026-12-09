@@ -28,9 +28,12 @@
     {
         <MudProgressLinear Indeterminate="true" Size="Size.Small" />
     }
-    else if (_error is not null)
+    else if (_error is { } error)
     {
-        <div class="gf-empty">@_error</div>
+        <div class="gf-empty">
+            @error.Message
+            <button type="button" class="gf-link-button" @onclick="@(() => W.ShowErrorDetailsAsync(error))">Details</button>
+        </div>
     }
     else if (_contents is { } c)
     {
@@ -75,7 +78,7 @@
     private StashFile? _file;
     private FileDiff? _diff;
     private bool _loading, _diffLoading;
-    private string? _error;
+    private ErrorReport? _error;
 
     private StashInfo? Stash => W.Snapshot?.Stashes.FirstOrDefault(s => s.Sha == _sha);
 
@@ -94,7 +97,7 @@
         }
         catch (Exception ex)
         {
-            _error = "Could not read the stash: " + (ex is GitCommandException g ? g.GitMessage : ex.Message);
+            _error = W.LogError("Read the stash", ex);
         }
         finally
         {

@@ -301,20 +301,16 @@ public sealed partial class RepoWorkspace
             foreach (var (name, tip) in deleted) await r.Branches.DeleteIfUnchangedAsync(name, tip, c);
         });
 
-    /// <summary>The first line of a failure, with advice when Windows had files open.</summary>
-    private static string Reason(Exception ex)
+    /// <summary>Why one item of a cleanup failed, in a sentence, with advice when Windows had files open. The full error is logged.</summary>
+    private string Reason(Exception ex)
     {
-        var message = ex is GitCommandException g ? g.GitMessage.Split('\n')[0].Trim() : ex.Message;
-        foreach (var prefix in new[] { "error: ", "fatal: " })
+        var kind = LogItemFailure("Cleaning up", ex).Kind;
+        if (kind == FailureKind.FileInUse || (kind == FailureKind.Other && ex is IOException))
         {
-            if (message.StartsWith(prefix, StringComparison.Ordinal)) message = message[prefix.Length..];
+            return "Some of its files are in use or read-only. Close programs using that folder (editors, terminals, dev servers) and try again.";
         }
 
-        var inUse = ex is IOException or UnauthorizedAccessException
-                    || message.Contains("Permission denied", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("failed to delete", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("Directory not empty", StringComparison.OrdinalIgnoreCase);
-        return inUse ? $"{message.TrimEnd('.')}. Close programs using that folder (editors, terminals, dev servers) and try again." : message;
+        return FriendlyErrors.ItemReason(ex) ?? "Git reported an error. Settings › Logs has the details.";
     }
 
     // ---------- Worktrees ----------
@@ -546,8 +542,9 @@ public sealed partial class RepoWorkspace
                 return;
             }
 
-            var message = string.Join(' ', (result.StandardError + "\n" + result.StandardOutput).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(4));
-            _snackbar.Add($"{Path.GetFileName(file)} didn't apply cleanly: {message} Resolve any conflicts as you would for a merge, or abort.", Severity.Warning, o => o.VisibleStateDuration = 15000);
+            var name = Path.GetFileName(file);
+            Report(ErrorReport.Create($"Applying {name}", result.ToException("apply"), r.WorkingDirectory,
+                $"{name} didn't apply cleanly. Resolve any conflicts as you would for a merge, or abort."), Severity.Warning, 15000);
         });
 
     public Task CreateBundleAsync(string file, IReadOnlyList<string> refs, string? basis) =>
@@ -635,7 +632,7 @@ public sealed partial class RepoWorkspace
             try
             {
                 var result = await repo.QueryAsync(args);
-                if (!result.Succeeded) Error("Diff tool", new GitCommandException("difftool", result.ExitCode, (result.StandardError + result.StandardOutput).Trim()));
+                if (!result.Succeeded) Error("Diff tool", result.ToException("difftool"));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

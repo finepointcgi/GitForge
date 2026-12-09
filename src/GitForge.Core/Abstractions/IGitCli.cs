@@ -19,11 +19,19 @@ public sealed record GitCommand(string WorkingDirectory, IReadOnlyList<string> A
 
 public sealed record GitResult(int ExitCode, string StandardOutput, string StandardError, bool Succeeded)
 {
-    public GitResult EnsureSuccess(string? operation = null)
-    {
-        if (!Succeeded) throw new GitCommandException(operation ?? "git", ExitCode, StandardError.Trim().Length > 0 ? StandardError.Trim() : StandardOutput.Trim());
-        return this;
-    }
+    /// <summary>The command line that produced this result, when known. Kept for error details and logs.</summary>
+    public string? Command { get; init; }
+
+    public GitResult EnsureSuccess(string? operation = null) => Succeeded ? this : throw ToException(operation);
+
+    /// <summary>The failure as an exception that keeps the command and both output streams.</summary>
+    public GitCommandException ToException(string? operation = null) =>
+        new(operation ?? "git", ExitCode, StandardError.Trim().Length > 0 ? StandardError.Trim() : StandardOutput.Trim())
+        {
+            Command = Command,
+            StandardOutput = StandardOutput,
+            StandardError = StandardError,
+        };
 }
 
 public sealed class GitCommandException(string operation, int exitCode, string message)
@@ -31,7 +39,15 @@ public sealed class GitCommandException(string operation, int exitCode, string m
 {
     public string Operation { get; } = operation;
     public int ExitCode { get; } = exitCode;
+
+    /// <summary>Git's error output, or its standard output when the error output was empty.</summary>
     public string GitMessage { get; } = message;
+
+    /// <summary>The command line that failed, when known.</summary>
+    public string? Command { get; init; }
+
+    public string StandardOutput { get; init; } = string.Empty;
+    public string StandardError { get; init; } = string.Empty;
 }
 
 public interface IGitCli

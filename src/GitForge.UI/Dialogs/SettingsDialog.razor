@@ -2,6 +2,8 @@
 @inject RepoWorkspace W
 @inject IDialogService Dialogs
 @inject UpdateService Updates
+@inject FileLoggerProvider Log
+@inject IPlatformShell Shell
 
 <MudDialog>
     <DialogContent>
@@ -98,6 +100,15 @@
                 }
                 The check reads the feed's release list and sends only GitForge's version and platform, nothing about you or your repositories. Updates install only when you choose.
             </p>
+        </div>
+
+        <div class="gf-settings-section">
+            <div class="gf-dialog-row">
+                <strong>Logs</strong>
+                <span class="gf-spacer"></span>
+                <button type="button" class="gf-link-button" @onclick="@(() => Shell.RevealInFileManager(Directory.Exists(Log.Folder) ? Log.Folder : Path.GetDirectoryName(Log.Folder)!))">Show log folder</button>
+            </div>
+            <p class="gf-dim gf-small">Error details are saved, without credentials, in <span class="gf-mono">@Log.Folder</span>. Attach the newest file to a bug report.</p>
         </div>
     </DialogContent>
     <DialogActions>

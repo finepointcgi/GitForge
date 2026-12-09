@@ -57,6 +57,20 @@ public class BranchCompareTests
         await Assert.ThrowsAsync<ArgumentException>(() => repo.Read.GetMergeBaseAsync("--all", "main"));
     }
 
+    /// <summary>A deleted base branch is an error, not "no shared history".</summary>
+    [Fact]
+    public async Task MissingRevision_Throws()
+    {
+        await using var t = await TempRepo.CreateAsync();
+        t.Write("a.txt", "a\n");
+        await t.CommitAllAsync("a");
+        var repo = await t.OpenAsync();
+
+        var ex = await Assert.ThrowsAsync<GitCommandException>(() => repo.Read.GetMergeBaseAsync("gone", "HEAD"));
+        Assert.Equal(128, ex.ExitCode);
+        Assert.Contains("gone", ex.StandardError, StringComparison.Ordinal);
+    }
+
     /// <summary>"Remote deleted" branches: detected after a pruning fetch, and the safe delete keeps unmerged work.</summary>
     [Fact]
     public async Task GoneUpstream_IsDetected_AndSafeDeleteKeepsUnmergedWork()
