@@ -615,6 +615,13 @@
         // Git won't delete a branch another worktree has checked out, so the worktree has to go first.
         if (W.Repo is { } repo && await W.WorktreeHoldingAsync(b.Name) is { } held && b.TipSha is { } tip)
         {
+            // The main folder can't be removed, so say what to do instead of offering something that fails.
+            if (held.IsMain)
+            {
+                await BranchCheckout.ExplainHeldAsync(W, Dialogs, held, b.Name, "delete it");
+                return;
+            }
+
             var item = new WorktreeCleanupItem(held, await BranchCleanup.CheckWorktreeAsync(repo.Worktrees, held));
             var risk = item.NeedsConfirmation ? $" {BranchCleanup.Sentence(item.Risks)} {BranchCleanup.ConfirmationText([item])}" : string.Empty;
             var remove = await Dialogs.ShowMessageBoxAsync("Delete branch",
