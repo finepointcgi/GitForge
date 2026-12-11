@@ -127,17 +127,16 @@ public static class BranchCleanup
     /// <summary>
     /// Stale local branches: ones whose copy on the remote was deleted, and ones on no remote whose last commit is already in
     /// <paramref name="baseRef"/> (<paramref name="merged"/>, branch to last commit, from ListMergedAsync). Not counted as
-    /// merged: a branch that moved since that check, one still at the base's own commit, and one checked out in a worktree
-    /// whose folder exists; those are more likely new than finished. Branches that track a branch still on the remote are
-    /// left alone: long-lived ones such as release or staging often trail the default branch, and they become stale here
-    /// once the remote deletes them.
+    /// merged: a branch that moved since that check, and one still at the base's own commit (more likely new than finished).
+    /// A branch a worktree holds counts like any other; cleanup removes that worktree first, and keeps both when it has
+    /// uncommitted changes. Branches that track a branch still on the remote are left alone: long-lived ones such as
+    /// release or staging often trail the default branch, and they become stale here once the remote deletes them.
     /// </summary>
     public static IReadOnlyList<BranchHead> Stale(RepositorySnapshot snapshot, IReadOnlyList<WorktreeInfo> worktrees, IReadOnlyDictionary<string, string> merged, string? baseRef)
     {
         var baseTip = baseRef is null ? null : snapshot.RemoteBranches.Concat(snapshot.LocalBranches).FirstOrDefault(b => b.Name == baseRef)?.TipSha;
-        var inUse = worktrees.Where(w => !w.IsPrunable).Select(w => w.Branch).OfType<string>().ToHashSet(StringComparer.Ordinal);
         return NotOnRemote(snapshot)
-            .Where(b => b.IsUpstreamGone || (merged.TryGetValue(b.Name, out var tip) && tip == b.TipSha && tip != baseTip && !inUse.Contains(b.Name)))
+            .Where(b => b.IsUpstreamGone || (merged.TryGetValue(b.Name, out var tip) && tip == b.TipSha && tip != baseTip))
             .ToList();
     }
 

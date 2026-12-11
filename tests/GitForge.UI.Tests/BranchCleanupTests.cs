@@ -87,7 +87,8 @@ public class BranchCleanupTests
         };
 
         // A gone branch is stale merged or not; a tracked branch on the remote and the trunk never are.
-        Assert.Equal(["feature/gone", "done", "worktree-folder-deleted"], BranchCleanup.Stale(snapshot, worktrees, merged, "origin/main").Select(b => b.Name));
+        // A merged branch is stale even while a worktree holds it; cleanup removes the worktree with it.
+        Assert.Equal(["feature/gone", "done", "in-worktree", "worktree-folder-deleted"], BranchCleanup.Stale(snapshot, worktrees, merged, "origin/main").Select(b => b.Name));
 
         // With no merged check yet, only branches deleted on the remote are stale.
         Assert.Equal(["feature/gone"], BranchCleanup.Stale(snapshot, worktrees, new Dictionary<string, string>(), null).Select(b => b.Name));
