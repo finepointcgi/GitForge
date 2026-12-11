@@ -13,7 +13,11 @@ public static class BranchDivergence
     public static bool IsDiverged(BranchHead b) =>
         !b.IsRemote && b.HasUpstream && !b.IsUpstreamGone && b.Ahead > 0 && b.Behind > 0;
 
-    /// <summary>The first diverged local branch, preferring the current one.</summary>
+    /// <summary>
+    /// The diverged branch the sidebar note is about: the current branch, else a trunk (main, master, develop, trunk).
+    /// Other diverged branches are usually feature branches with work to push after someone else pushed, so they are
+    /// left to their menus instead of nagging.
+    /// </summary>
     public static BranchHead? FirstDiverged(IEnumerable<BranchHead> localBranches)
     {
         BranchHead? first = null;
@@ -21,10 +25,40 @@ public static class BranchDivergence
         {
             if (!IsDiverged(b)) continue;
             if (b.IsCurrent) return b;
-            first ??= b;
+            if (first is null && BranchCleanup.Trunks.Contains(b.Name)) first = b;
         }
 
         return first;
+    }
+
+    /// <summary>
+    /// Counts from <c>git cherry &lt;upstream&gt; &lt;branch&gt;</c>: "+" lines are commits only the branch has, "-" lines have an
+    /// equivalent on the upstream (the same change, squash or rebase merged there).
+    /// </summary>
+    public static (int Unique, int InUpstream) ParseCherry(string output)
+    {
+        int unique = 0, inUpstream = 0;
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (line.StartsWith("+ ", StringComparison.Ordinal)) unique++;
+            else if (line.StartsWith("- ", StringComparison.Ordinal)) inUpstream++;
+        }
+
+        return (unique, inUpstream);
+    }
+
+    private static async Task<(int Unique, int InUpstream)?> CompareAsync(RepoWorkspace w, BranchHead b, string upstream)
+    {
+        if (w.Repo is not { } repo) return null;
+        try
+        {
+            var result = await repo.QueryAsync(["cherry", upstream, b.Name]);
+            return result.Succeeded ? ParseCherry(result.StandardOutput) : null;
+        }
+        catch (GitCommandException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The name of the branch that keeps the local commits before a reset: "backup/master-20261211-142530".</summary>
@@ -32,8 +66,10 @@ public static class BranchDivergence
         $"backup/{branch}-{now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
 
     /// <summary>
-    /// Makes the local branch match its upstream after a fetch. The local commits stay on a backup branch, so nothing is lost.
-    /// For the current branch this is a hard reset (undoable); for another branch it moves the branch pointer.
+    /// Resolves a diverged branch. It first checks which local commits already exist upstream (git cherry) and says so. When
+    /// some exist only locally, the current branch is offered a rebase onto the remote as well as the reset. A reset fetches,
+    /// keeps the local commits on a backup branch, and makes the branch match its upstream: a hard reset (undoable) for the
+    /// current branch, a branch move for another one.
     /// </summary>
     public static async Task ResetToRemoteAsync(RepoWorkspace w, IDialogService dialogs, BranchHead b)
     {
@@ -46,8 +82,46 @@ public static class BranchDivergence
         var dirty = b.IsCurrent && !w.Status.IsClean
             ? " Uncommitted changes to tracked files will also be discarded."
             : string.Empty;
-        var message = $"Make {b.Name} match {upstream}? Your {b.Ahead} local commit{(b.Ahead == 1 ? string.Empty : "s")} not on {upstream} move to a new branch, {backup}, and you pick up its {b.Behind} new commit{(b.Behind == 1 ? string.Empty : "s")}.{dirty}";
-        if (await dialogs.ShowMessageBoxAsync("Reset to remote", message, yesText: "Reset to remote", cancelText: "Cancel") != true) return;
+        var commits = $"{b.Ahead} local commit{(b.Ahead == 1 ? string.Empty : "s")}";
+        var reset = $"Resetting makes {b.Name} match {upstream}: your {commits} move to a new branch, {backup}, and you pick up its {b.Behind} new commit{(b.Behind == 1 ? string.Empty : "s")}.{dirty}";
+        var compare = await CompareAsync(w, b, upstream);
+        bool? choice;
+        var rebase = false;
+        if (compare is { Unique: 0 })
+        {
+            choice = await dialogs.ShowMessageBoxAsync("Reset to remote",
+                $"All {commits} already exist on {upstream} (squash or rebase merged), so a reset loses no work. {reset}",
+                yesText: "Reset to remote", cancelText: "Cancel");
+        }
+        else if (compare is { } found)
+        {
+            var also = found.InUpstream > 0 ? $" {found.InUpstream} more already exist on {upstream}." : string.Empty;
+            var only = $"{found.Unique} of your {commits} exist only on {b.Name}.{also}";
+            if (b.IsCurrent)
+            {
+                rebase = true;
+                choice = await dialogs.ShowMessageBoxAsync("Diverged from remote",
+                    $"{only} Rebasing puts them on top of {upstream}'s {b.Behind} new commit{(b.Behind == 1 ? string.Empty : "s")} and keeps your work. {reset}",
+                    yesText: "Rebase onto remote", noText: "Reset, keep backup", cancelText: "Cancel");
+            }
+            else
+            {
+                choice = await dialogs.ShowMessageBoxAsync("Diverged from remote", $"{only} {reset}", yesText: "Reset, keep backup", cancelText: "Cancel");
+            }
+        }
+        else
+        {
+            choice = await dialogs.ShowMessageBoxAsync("Reset to remote", $"Make {b.Name} match {upstream}? {reset}", yesText: "Reset to remote", cancelText: "Cancel");
+        }
+
+        if (choice is null) return;
+        if (rebase && choice == true)
+        {
+            await w.RebaseBranchAsync(b, upstream);
+            return;
+        }
+
+        if (!rebase && choice != true) return;
 
         var undoName = Keymap.UndoName(w.Settings);
         await w.RunUndoableAsync($"Resetting {b.Name} to {upstream}", async r =>

@@ -25,13 +25,23 @@ public sealed class BranchDivergenceTests
     }
 
     [Fact]
-    public void First_diverged_prefers_the_current_branch()
+    public void First_diverged_is_the_current_branch_or_a_trunk_never_a_feature_branch()
     {
-        var other = Branch(1, 1) with { Name = "dev" };
-        var current = Branch(2, 2, current: true);
-        Assert.Equal(current, BranchDivergence.FirstDiverged([other, current]));
-        Assert.Equal(other, BranchDivergence.FirstDiverged([other, Branch(0, 3)]));
-        Assert.Null(BranchDivergence.FirstDiverged([Branch(0, 3)]));
+        var feature = Branch(1, 1) with { Name = "feature/x" };
+        var trunk = Branch(1, 1) with { Name = "develop" };
+        var current = Branch(2, 2, current: true) with { Name = "work" };
+        Assert.Equal(current, BranchDivergence.FirstDiverged([trunk, current]));
+        Assert.Equal(trunk, BranchDivergence.FirstDiverged([feature, trunk]));
+        Assert.Null(BranchDivergence.FirstDiverged([feature, Branch(0, 3)]));
+        Assert.Null(BranchDivergence.FirstDiverged([]));
+    }
+
+    [Fact]
+    public void ParseCherry_counts_commits_only_here_and_ones_already_upstream()
+    {
+        var output = "+ 1111111111111111111111111111111111111111\n- 2222222222222222222222222222222222222222\n- 3333333333333333333333333333333333333333\r\n\n";
+        Assert.Equal((1, 2), BranchDivergence.ParseCherry(output));
+        Assert.Equal((0, 0), BranchDivergence.ParseCherry(string.Empty));
     }
 
     [Fact]
