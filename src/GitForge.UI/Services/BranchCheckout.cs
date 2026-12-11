@@ -34,6 +34,24 @@ public static class BranchCheckout
         await w.CheckoutAsync(branch.Name);
     }
 
+    /// <summary>
+    /// When another worktree (or the main folder) has <paramref name="branch"/> checked out, says git can't <paramref name="wanted"/>
+    /// it there, offers to open that folder, and returns true. Returns false when nothing holds it.
+    /// </summary>
+    public static async Task<bool> ExplainHeldAsync(RepoWorkspace w, IDialogService dialogs, string branch, string wanted) =>
+        await w.WorktreeHoldingAsync(branch) is { } held && await ExplainHeldAsync(w, dialogs, held, branch, wanted);
+
+    /// <summary>Like <see cref="ExplainHeldAsync(RepoWorkspace, IDialogService, string, string)"/>, for a holder already found. Always returns true.</summary>
+    public static async Task<bool> ExplainHeldAsync(RepoWorkspace w, IDialogService dialogs, WorktreeInfo held, string branch, string wanted)
+    {
+        var where = held.IsMain ? $"the main folder {held.Path}" : $"the worktree {held.Path}";
+        var open = await dialogs.ShowMessageBoxAsync("Checked out in another folder",
+            $"{branch} is checked out in {where}. To {wanted}, switch that folder to another branch first.",
+            yesText: "Open that folder", cancelText: "Cancel");
+        if (open == true) await w.OpenAsync(held.Path);
+        return true;
+    }
+
     /// <summary>The local branch a remote branch is checked out as: "origin/feature/x" → "feature/x".</summary>
     public static string LocalName(BranchHead remote) =>
         remote.RemoteName is { } name && remote.Name.StartsWith(name + "/", StringComparison.Ordinal) ? remote.Name[(name.Length + 1)..] : remote.Name;

@@ -39,6 +39,9 @@ public static class BranchDivergence
     {
         if (b.UpstreamName is not { } upstream) return;
 
+        // Git can't move a branch another folder has checked out; say so before making a backup.
+        if (!b.IsCurrent && await BranchCheckout.ExplainHeldAsync(w, dialogs, b.Name, "reset it")) return;
+
         var backup = BackupName(b.Name, DateTime.Now);
         var dirty = b.IsCurrent && !w.Status.IsClean
             ? " Uncommitted changes to tracked files will also be discarded."
@@ -51,10 +54,19 @@ public static class BranchDivergence
         {
             await r.Remotes.FetchAsync(new FetchRequest(), null).ConfigureAwait(false);
             await r.Branches.CreateAsync(backup, b.Name, checkout: false).ConfigureAwait(false);
-            if (b.IsCurrent) return await UndoableOperations.ResetAsync(r, upstream, ResetMode.Hard).ConfigureAwait(false);
+            try
+            {
+                if (b.IsCurrent) return await UndoableOperations.ResetAsync(r, upstream, ResetMode.Hard).ConfigureAwait(false);
 
-            (await r.QueryAsync(["branch", "-f", b.Name, upstream]).ConfigureAwait(false)).EnsureSuccess("git branch -f");
-            return null;
+                (await r.QueryAsync(["branch", "-f", b.Name, upstream]).ConfigureAwait(false)).EnsureSuccess("git branch -f");
+                return null;
+            }
+            catch
+            {
+                // Nothing moved, so the backup would only be clutter. It points at the branch's own tip, so nothing is lost.
+                await r.Branches.DeleteAsync(backup, force: true).ConfigureAwait(false);
+                throw;
+            }
         }, $"{b.Name} now matches {upstream}. Old commits are on {backup}{(b.IsCurrent ? $" ({undoName} reverses it)" : string.Empty)}");
     }
 }
