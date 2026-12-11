@@ -454,6 +454,8 @@ textarea.gf-input { height: auto; font-family: inherit; }
 .gf-dialog-list { max-height: 260px; border: 1px solid var(--mud-palette-lines-default); border-radius: 6px; margin-top: 6px; }
 .gf-cleanup-list { max-height: 52vh; overflow: auto; border: 1px solid var(--mud-palette-lines-default); border-radius: 6px; margin: 8px 0; }
 .gf-cleanup-section + .gf-cleanup-section { border-top: 1px solid var(--mud-palette-lines-default); }
+.gf-prune-link { margin: 0 6px 4px; }
+.gf-cleanup-all { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
 .gf-cleanup-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; font-size: 13px; font-weight: 600; }
 .gf-cleanup-head .gf-count { margin-left: 0; }
 .gf-cleanup-head .gf-link-button { margin-left: auto; font-weight: 400; }
