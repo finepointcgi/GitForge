@@ -24,6 +24,13 @@
                     <span class="gf-ellipsis">Clean up @stale.Count stale branch@(stale.Count == 1 ? string.Empty : "es")…</span>
                 </button>
             }
+            @if (BranchDivergence.FirstDiverged(s.LocalBranches) is { } diverged)
+            {
+                <button class="gf-gone-note" title="@DivergedTip(diverged)" @onclick="@(() => BranchDivergence.ResetToRemoteAsync(W, Dialogs, diverged))">
+                    <MudIcon Icon="@Icons.Material.Outlined.CallSplit" Size="Size.Small" />
+                    <span class="gf-ellipsis">@diverged.Name diverged from @diverged.UpstreamName (↑@diverged.Ahead ↓@diverged.Behind). Reset to remote…</span>
+                </button>
+            }
             @foreach (var group in Group(Filter(s.LocalBranches, b => b.Name)))
             {
                 var holdsCurrent = group.Any(b => b.IsCurrent);
@@ -82,6 +89,10 @@
                                 }
                                 else
                                 {
+                                    @if (BranchDivergence.IsDiverged(b))
+                                    {
+                                        <MudMenuItem OnClick="@(() => BranchDivergence.ResetToRemoteAsync(W, Dialogs, b))">Reset to @b.UpstreamName (keeps a backup)…</MudMenuItem>
+                                    }
                                     <MudMenuItem OnClick="@(() => Push(b))">Push to @(b.RemoteName ?? W.DefaultRemote?.Name ?? "remote")</MudMenuItem>
                                     <MudMenuItem OnClick="@(() => CreatePr(b))">Create pull request…</MudMenuItem>
                                 }
@@ -572,6 +583,10 @@
     private Task StopTracking(BranchHead b) =>
         W.RunAsync($"Unlinking {b.Name}", (r, _) => r.Branches.SetUpstreamAsync(b.Name, null), $"{b.Name} no longer tracks {b.UpstreamName}");
 
+    private static string DivergedTip(BranchHead b) =>
+        $"{b.Name} has {b.Ahead} commit(s) {b.UpstreamName} lacks and {b.UpstreamName} has {b.Behind} commit(s) {b.Name} lacks, so a pull would merge or rebase. " +
+        "Click to make it match the remote. Your local commits are kept on a backup branch.";
+
     private static string GoneTip(BranchHead b) =>
         $"{b.UpstreamName} was deleted on the remote, usually after its pull request merged. A fetch then removed the remote copy. " +
         "Your local branch and its commits are untouched. Right-click to delete it, push it again, or stop tracking.";
@@ -597,6 +612,18 @@
 
     private async Task Delete(BranchHead b)
     {
+        // Git won't delete a branch another worktree has checked out, so the worktree has to go first.
+        if (W.Repo is { } repo && await W.WorktreeHoldingAsync(b.Name) is { } held && b.TipSha is { } tip)
+        {
+            var item = new WorktreeCleanupItem(held, await BranchCleanup.CheckWorktreeAsync(repo.Worktrees, held));
+            var risk = item.NeedsConfirmation ? $" {BranchCleanup.Sentence(item.Risks)} {BranchCleanup.ConfirmationText([item])}" : string.Empty;
+            var remove = await Dialogs.ShowMessageBoxAsync("Delete branch",
+                $"{b.Name} is checked out in the worktree {held.Path}, and git won't delete a branch a worktree holds. Remove that worktree and delete the branch?{risk} {Keymap.UndoName(W.Settings)} restores the branch, not the worktree.",
+                yesText: item.NeedsConfirmation ? "Remove anyway and delete" : "Remove worktree and delete", cancelText: "Cancel");
+            if (remove == true) await W.CleanUpAsync([new BranchCleanupItem(b.Name, tip, item)], []);
+            return;
+        }
+
         var result = await Dialogs.ShowMessageBoxAsync("Delete branch", $"Delete local branch '{b.Name}'? {Keymap.UndoName(W.Settings)} restores it until your next action.", yesText: "Delete", noText: "Force delete", cancelText: "Cancel");
         if (result is null) return;
         await W.RunUndoableAsync($"Deleting {b.Name}", r => UndoableOperations.DeleteBranchAsync(r, b.Name, force: result == false), $"Deleted {b.Name} ({Keymap.UndoName(W.Settings)} reverses it)");
