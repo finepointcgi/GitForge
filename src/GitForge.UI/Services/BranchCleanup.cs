@@ -1,3 +1,4 @@
+using System.Globalization;
 using GitForge.Core.Abstractions;
 using GitForge.Core.Models;
 
@@ -124,6 +125,24 @@ public static class BranchCleanup
             .ToList();
     }
 
+    /// <summary>How long the backup branch a reset makes is kept before Clean up suggests deleting it.</summary>
+    public static readonly TimeSpan BackupRetention = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// True for a backup branch made by Reset to remote ("backup/master-20261211-142530") whose time stamp is older than
+    /// <see cref="BackupRetention"/> as of <paramref name="now"/>. Anything else under backup/ is never old.
+    /// </summary>
+    public static bool IsOldBackup(string name, DateTime now)
+    {
+        // "backup/" + a branch name + "-" + "yyyyMMdd-HHmmss"
+        const string prefix = "backup/";
+        const string format = "yyyyMMdd-HHmmss";
+        if (!name.StartsWith(prefix, StringComparison.Ordinal) || name.Length < prefix.Length + 1 + 1 + format.Length) return false;
+        return name[^(format.Length + 1)] == '-'
+               && DateTime.TryParseExact(name[^format.Length..], format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var made)
+               && now - made > BackupRetention;
+    }
+
     /// <summary>
     /// Stale local branches: ones whose copy on the remote was deleted, and ones on no remote whose last commit is already in
     /// <paramref name="baseRef"/> (<paramref name="merged"/>, branch to last commit, from ListMergedAsync). Not counted as
@@ -131,17 +150,20 @@ public static class BranchCleanup
     /// A branch a worktree holds counts like any other; cleanup removes that worktree first, and keeps both when it has
     /// uncommitted changes. A branch checked out in the main folder (when the tab is on a linked worktree) is left out, since
     /// it can't be cleaned up from here. Branches that track a branch still on the remote are left alone: long-lived ones such as
-    /// release or staging often trail the default branch, and they become stale here once the remote deletes them.
+    /// release or staging often trail the default branch, and they become stale here once the remote deletes them. A backup
+    /// that Reset to remote made is stale once it is older than <see cref="BackupRetention"/>, merged or not (an unmerged
+    /// one is listed as not merged and left for the user to tick).
     /// </summary>
-    public static IReadOnlyList<BranchHead> Stale(RepositorySnapshot snapshot, IReadOnlyList<WorktreeInfo> worktrees, IReadOnlyDictionary<string, string> merged, string? baseRef)
+    public static IReadOnlyList<BranchHead> Stale(RepositorySnapshot snapshot, IReadOnlyList<WorktreeInfo> worktrees, IReadOnlyDictionary<string, string> merged, string? baseRef, DateTime? now = null)
     {
+        var asOf = now ?? DateTime.Now;
         var baseTip = baseRef is null ? null : snapshot.RemoteBranches.Concat(snapshot.LocalBranches).FirstOrDefault(b => b.Name == baseRef)?.TipSha;
         // The main folder can't be removed, so a branch it holds can't be cleaned up from here; counting it would leave a
         // suggestion that never goes away.
         var inMainFolder = worktrees.Where(w => w.IsMain && !w.IsCurrent).Select(w => w.Branch).OfType<string>().ToHashSet(StringComparer.Ordinal);
         return NotOnRemote(snapshot)
             .Where(b => !inMainFolder.Contains(b.Name))
-            .Where(b => b.IsUpstreamGone || (merged.TryGetValue(b.Name, out var tip) && tip == b.TipSha && tip != baseTip))
+            .Where(b => b.IsUpstreamGone || IsOldBackup(b.Name, asOf) || (merged.TryGetValue(b.Name, out var tip) && tip == b.TipSha && tip != baseTip))
             .ToList();
     }
 

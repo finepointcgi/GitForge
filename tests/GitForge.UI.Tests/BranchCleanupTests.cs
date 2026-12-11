@@ -109,6 +109,28 @@ public class BranchCleanupTests
         Assert.Equal(["other", "gone-held"], BranchCleanup.Stale(snapshot, [Worktree("app", "done", main: true), linked], merged, "origin/main").Select(b => b.Name));
         Assert.Equal(["done", "other"], BranchCleanup.Stale(snapshot, [Worktree("app", "gone-held", main: true), linked], merged, "origin/main").Select(b => b.Name));
     }
+    [Theory]
+    [InlineData("backup/master-20261001-120000", true)]
+    [InlineData("backup/feature/x-20260101-000000", true)]
+    [InlineData("backup/master-20261201-120000", false)] // 10 days old
+    [InlineData("backup/master", false)]
+    [InlineData("backup/-20260101-000000", false)] // no branch name
+    [InlineData("mybackup/master-20260101-000000", false)]
+    [InlineData("backup/master-20269999-000000", false)] // not a date
+    public void IsOldBackup_MatchesOnlyResetBackupsPastTheirRetention(string name, bool expected) =>
+        Assert.Equal(expected, BranchCleanup.IsOldBackup(name, new DateTime(2026, 12, 11, 12, 0, 0)));
+
+    [Fact]
+    public void Stale_IncludesOldResetBackupsEvenWhenNotMerged()
+    {
+        var snapshot = Snapshot(
+            [At("main", "m1"), At("work", "w1", current: true), At("backup/master-20261001-120000", "k1"), At("backup/master-20261205-120000", "k2")],
+            [RemoteAt("main", "b1")]);
+
+        // Neither backup is merged; only the one past the retention is stale.
+        Assert.Equal(["backup/master-20261001-120000"],
+            BranchCleanup.Stale(snapshot, [], new Dictionary<string, string>(), "origin/main", new DateTime(2026, 12, 11, 12, 0, 0)).Select(b => b.Name));
+    }
     [Fact]
     public void StaleWorktrees_ListsFolderDeletedDetachedAndLockedLinkedWorktrees()
     {
@@ -326,6 +348,35 @@ public class BranchCleanupTests
         Assert.True(Directory.Exists(broken.Path));
     }
 
+    [Fact]
+    public async Task ResetBackup_IsRemovedOnUndoAndMadeAgainOnRedo()
+    {
+        // Reset to remote's undo entry, against a real repository (uses this file's scratch repo).
+        await using var s = await Scratch.CreateAsync();
+        var initial = (await Scratch.RunAsync(s.RepoPath, "rev-parse", "main")).Trim();
+        await Scratch.RunAsync(s.RepoPath, "branch", "upstream");
+        await File.WriteAllTextAsync(Path.Combine(s.RepoPath, "b.txt"), "b\n");
+        await Scratch.RunAsync(s.RepoPath, "add", "-A");
+        await Scratch.RunAsync(s.RepoPath, "commit", "-q", "-m", "local work");
+        var work = (await Scratch.RunAsync(s.RepoPath, "rev-parse", "main")).Trim();
+
+        const string backup = "backup/main-20261211-120000";
+        await s.Repo.Branches.CreateAsync(backup, "main", checkout: false);
+        var reset = await GitForge.Git.Undo.UndoableOperations.ResetAsync(s.Repo, "upstream", ResetMode.Hard);
+        var entry = BranchDivergence.WithBackup(reset!, backup, "main");
+        Assert.Equal(initial, (await Scratch.RunAsync(s.RepoPath, "rev-parse", "main")).Trim());
+        Assert.Equal(work, (await Scratch.RunAsync(s.RepoPath, "rev-parse", backup)).Trim());
+
+        // Undo puts the commits back on main, so the backup is clutter.
+        await entry.Undo(s.Repo, CancellationToken.None);
+        Assert.Equal(work, (await Scratch.RunAsync(s.RepoPath, "rev-parse", "main")).Trim());
+        Assert.Equal(string.Empty, (await Scratch.RunAsync(s.RepoPath, "branch", "--list", backup)).Trim());
+
+        // Redo takes them off again, so it makes the backup first.
+        await entry.Redo(s.Repo, CancellationToken.None);
+        Assert.Equal(initial, (await Scratch.RunAsync(s.RepoPath, "rev-parse", "main")).Trim());
+        Assert.Equal(work, (await Scratch.RunAsync(s.RepoPath, "rev-parse", backup)).Trim());
+    }
     /// <summary>A scratch repository with one commit on main, opened through the git engine, with linked worktrees beside it.</summary>
     private sealed class Scratch : IAsyncDisposable
     {
