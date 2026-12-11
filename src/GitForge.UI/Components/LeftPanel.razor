@@ -28,7 +28,7 @@
             {
                 <button class="gf-gone-note" title="@DivergedTip(diverged)" @onclick="@(() => BranchDivergence.ResetToRemoteAsync(W, Dialogs, diverged))">
                     <MudIcon Icon="@Icons.Material.Outlined.CallSplit" Size="Size.Small" />
-                    <span class="gf-ellipsis">@diverged.Name diverged from @diverged.UpstreamName (↑@diverged.Ahead ↓@diverged.Behind). Reset to remote…</span>
+                    <span class="gf-ellipsis">@diverged.Name diverged from @diverged.UpstreamName (↑@diverged.Ahead ↓@diverged.Behind). Review…</span>
                 </button>
             }
             @foreach (var group in Group(Filter(s.LocalBranches, b => b.Name)))
@@ -91,7 +91,7 @@
                                 {
                                     @if (BranchDivergence.IsDiverged(b))
                                     {
-                                        <MudMenuItem OnClick="@(() => BranchDivergence.ResetToRemoteAsync(W, Dialogs, b))">Reset to @b.UpstreamName (keeps a backup)…</MudMenuItem>
+                                        <MudMenuItem OnClick="@(() => BranchDivergence.ResetToRemoteAsync(W, Dialogs, b))">Resolve divergence from @b.UpstreamName…</MudMenuItem>
                                     }
                                     <MudMenuItem OnClick="@(() => Push(b))">Push to @(b.RemoteName ?? W.DefaultRemote?.Name ?? "remote")</MudMenuItem>
                                     <MudMenuItem OnClick="@(() => CreatePr(b))">Create pull request…</MudMenuItem>
@@ -585,7 +585,7 @@
 
     private static string DivergedTip(BranchHead b) =>
         $"{b.Name} has {b.Ahead} commit(s) {b.UpstreamName} lacks and {b.UpstreamName} has {b.Behind} commit(s) {b.Name} lacks, so a pull would merge or rebase. " +
-        "Click to make it match the remote. Your local commits are kept on a backup branch.";
+        "Click to see which of your commits exist only here, then rebase or reset to the remote. A reset keeps your local commits on a backup branch.";
 
     private static string GoneTip(BranchHead b) =>
         $"{b.UpstreamName} was deleted on the remote, usually after its pull request merged. A fetch then removed the remote copy. " +
