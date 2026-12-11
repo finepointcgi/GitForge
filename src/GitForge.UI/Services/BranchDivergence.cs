@@ -47,6 +47,28 @@ public static class BranchDivergence
         return (unique, inUpstream);
     }
 
+    /// <summary>
+    /// Makes undoing a reset also remove its backup branch (the old commits are back on the branch, so the backup is clutter),
+    /// and redoing it make the backup again before the reset takes the commits off the branch.
+    /// </summary>
+    internal static UndoEntry WithBackup(UndoEntry reset, string backup, string branch) => reset with
+    {
+        Undo = async (r, c) =>
+        {
+            await reset.Undo(r, c).ConfigureAwait(false);
+            if (await BranchExistsAsync(r, backup, c).ConfigureAwait(false)) await r.Branches.DeleteAsync(backup, force: true, c).ConfigureAwait(false);
+        },
+        Redo = async (r, c) =>
+        {
+            // The reset takes the commits off the branch, so without a backup they would be left to the reflog.
+            if (!await BranchExistsAsync(r, backup, c).ConfigureAwait(false)) await r.Branches.CreateAsync(backup, branch, checkout: false, c).ConfigureAwait(false);
+            await reset.Redo(r, c).ConfigureAwait(false);
+        },
+    };
+
+    private static async Task<bool> BranchExistsAsync(IGitRepository r, string name, CancellationToken c) =>
+        (await r.QueryAsync(["rev-parse", "--verify", "--quiet", $"refs/heads/{name}"], c).ConfigureAwait(false)).Succeeded;
+
     private static async Task<(int Unique, int InUpstream)?> CompareAsync(RepoWorkspace w, BranchHead b, string upstream)
     {
         if (w.Repo is not { } repo) return null;
@@ -130,7 +152,11 @@ public static class BranchDivergence
             await r.Branches.CreateAsync(backup, b.Name, checkout: false).ConfigureAwait(false);
             try
             {
-                if (b.IsCurrent) return await UndoableOperations.ResetAsync(r, upstream, ResetMode.Hard).ConfigureAwait(false);
+                if (b.IsCurrent)
+                {
+                    var reset = await UndoableOperations.ResetAsync(r, upstream, ResetMode.Hard).ConfigureAwait(false);
+                    return reset is null ? null : WithBackup(reset, backup, b.Name);
+                }
 
                 (await r.QueryAsync(["branch", "-f", b.Name, upstream]).ConfigureAwait(false)).EnsureSuccess("git branch -f");
                 return null;
