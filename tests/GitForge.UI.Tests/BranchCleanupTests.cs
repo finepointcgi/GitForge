@@ -95,6 +95,21 @@ public class BranchCleanupTests
     }
 
     [Fact]
+    public void Stale_LeavesOutBranchesTheMainFolderHolds()
+    {
+        // The tab is on a linked worktree; the main folder holds a merged branch or one deleted on the remote.
+        static BranchHead Gone(string name) =>
+            new(name, $"refs/heads/{name}", "g1", IsRemote: false, IsCurrent: false, RemoteName: "origin", UpstreamName: $"origin/{name}", Ahead: null, Behind: null);
+
+        var snapshot = Snapshot([At("main", "m1"), At("here", "h1", current: true), At("done", "d1"), At("other", "o1"), Gone("gone-held")], [RemoteAt("main", "b1")]);
+        var merged = new Dictionary<string, string> { ["done"] = "d1", ["other"] = "o1" };
+        var linked = Worktree("wt", "here", current: true);
+
+        // The main folder can't be removed, so these would never be cleaned up from this tab.
+        Assert.Equal(["other", "gone-held"], BranchCleanup.Stale(snapshot, [Worktree("app", "done", main: true), linked], merged, "origin/main").Select(b => b.Name));
+        Assert.Equal(["done", "other"], BranchCleanup.Stale(snapshot, [Worktree("app", "gone-held", main: true), linked], merged, "origin/main").Select(b => b.Name));
+    }
+    [Fact]
     public void StaleWorktrees_ListsFolderDeletedDetachedAndLockedLinkedWorktrees()
     {
         var worktrees = new[]
