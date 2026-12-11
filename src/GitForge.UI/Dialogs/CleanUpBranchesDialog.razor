@@ -43,7 +43,8 @@
                     <div class="gf-cleanup-note gf-small gf-dim gf-cleanup-none">No stale branches compared with @_base.</div>
                 }
                 @Section("Merged", $"Their work is in {MergedInto}.", _rows.Where(r => !r.IsUnmerged && r.Worktree is null).ToList())
-                @Section("Checked out in a worktree", "Deleting one also removes its worktree folder, with files git ignores there, such as build output.", _rows.Where(r => r.Worktree is not null).ToList())
+                @Section("Merged, checked out in a worktree", $"Their work is in {MergedInto}. Deleting one also removes its worktree folder, with files git ignores there, such as build output.", _rows.Where(r => !r.IsUnmerged && r.Worktree is not null).ToList())
+                @Section("Not merged, checked out in a worktree", $"They have commits whose changes are not in {_base}. Deleting one loses those commits and removes its worktree folder, with files git ignores there, such as build output.", _rows.Where(r => r.IsUnmerged && r.Worktree is not null).ToList())
                 @Section("Not merged", $"They have commits whose changes are not in {_base}. Deleting one loses those commits.", _rows.Where(r => r.IsUnmerged && r.Worktree is null).ToList())
                 @WorktreeSection("Worktree folders deleted", "Git still lists these worktrees. Removing one only forgets it; no files change.", _worktrees.Where(w => !w.RemovesFolder).ToList())
                 @WorktreeSection("Detached worktrees", "Checked out on a commit rather than a branch, often by tools that work in their own worktrees. Removing one deletes its folder, with files git ignores there, such as build output.", _worktrees.Where(w => w.RemovesFolder).ToList())
