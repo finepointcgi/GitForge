@@ -79,7 +79,7 @@ public sealed record CleanupSuggestions(IReadOnlyList<BranchHead> Branches, IRea
 
 public static class BranchCleanup
 {
-    private static readonly string[] Trunks = ["main", "master", "develop", "trunk"];
+    internal static readonly string[] Trunks = ["main", "master", "develop", "trunk"];
 
     /// <summary>
     /// Branches to judge stale branches against, best first: the remote's default branch, the usual trunk names (remote
