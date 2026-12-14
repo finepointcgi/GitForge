@@ -24,6 +24,13 @@
                     <span class="gf-ellipsis">Clean up @stale.Count stale branch@(stale.Count == 1 ? string.Empty : "es")…</span>
                 </button>
             }
+            @if (s.Remotes.Count > 0 && W.BranchesNotOnRemote is { Count: > 0 } notOnRemote)
+            {
+                <button class="gf-link-button gf-prune-link" title="Local branches no remote has: deleted there, or never pushed. Branches checked out in worktrees are included; their worktrees are removed too, after you confirm." @onclick="@(() => Shortcuts.RaiseAsync("branch.prunelocal"))">
+                    <MudIcon Icon="@Icons.Material.Outlined.CleaningServices" Size="Size.Small" />
+                    Prune @notOnRemote.Count local @(notOnRemote.Count == 1 ? "branch" : "branches") to match the remote…
+                </button>
+            }
             @if (BranchDivergence.FirstDiverged(s.LocalBranches) is { } diverged)
             {
                 <button class="gf-gone-note" title="@DivergedTip(diverged)" @onclick="@(() => BranchDivergence.ResetToRemoteAsync(W, Dialogs, diverged))">

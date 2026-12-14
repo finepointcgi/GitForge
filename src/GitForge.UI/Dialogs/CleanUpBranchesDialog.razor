@@ -7,7 +7,7 @@
     <DialogContent>
         <p class="gf-small gf-dim">
             @(IncludeNeverPushed
-                ? "These local branches are not on any remote: their copies there were deleted, or they were never pushed."
+                ? "These local branches are not on any remote: their copies there were deleted, or they were never pushed. Select all removes every one, including branches checked out in worktrees (their folders are removed too) and ones with unmerged commits, after one confirmation."
                 : "Stale branches had their copies on the remote deleted, usually after their pull requests merged, or were never pushed and are already merged.")
             A branch whose work is already in the branch below is safe to delete, including after a squash or rebase merge.
         </p>
@@ -37,6 +37,13 @@
         }
         else
         {
+            @if (SelectableCount > 1)
+            {
+                <div class="gf-cleanup-all">
+                    <button type="button" class="gf-link-button" @onclick="ToggleAll">@(AllSelected ? "Select none" : $"Select all {SelectableCount}")</button>
+                    <span class="gf-small gf-dim">@(Chosen.Count + ChosenWorktrees.Count) selected</span>
+                </div>
+            }
             <div class="gf-cleanup-list">
                 @if (_rows.Count == 0)
                 {
@@ -304,11 +311,37 @@
         _ => "detached",
     };
 
+    /// <summary>Rows and worktrees that can be ticked: everything except what is blocked from here.</summary>
+    private int SelectableCount => _rows.Count(r => r.Blocked is null) + _worktrees.Count;
+
+    private bool AllSelected => SelectableCount > 0 && _rows.Where(r => r.Blocked is null).All(r => r.Selected) && _worktrees.All(w => w.Selected);
+
+    private void ToggleAll()
+    {
+        var on = !AllSelected;
+        foreach (var r in _rows.Where(r => r.Blocked is null)) r.Selected = on;
+        foreach (var w in _worktrees) w.Selected = on;
+    }
+
     private async Task DeleteAsync()
     {
         var items = Chosen.Select(r => new BranchCleanupItem(r.Name, r.Check.TipSha, r.Item)).ToList();
         var worktrees = ChosenWorktrees.Select(w => w.Item).ToList();
         if (items.Count == 0 && worktrees.Count == 0) return;
+
+        // Unmerged commits go with the branch. Undo restores the branch, but the user should see what they are choosing.
+        var unmerged = Chosen.Where(r => r.IsUnmerged).ToList();
+        if (unmerged.Count > 0)
+        {
+            var shown = string.Concat(unmerged.Take(8).Select(r =>
+                $"<li><b>{WebUtility.HtmlEncode(r.Name)}</b> <span class=\"gf-dim\">{WebUtility.HtmlEncode(Plural(r.Check.UnmergedCommits, "commit", "commits"))} not in {WebUtility.HtmlEncode(_base)}</span></li>"));
+            var more = unmerged.Count > 8 ? $"<li class=\"gf-dim\">and {unmerged.Count - 8} more</li>" : string.Empty;
+            var sure = await Dialogs.ShowMessageBoxAsync(
+                unmerged.Count == 1 ? "Delete a branch with unmerged commits?" : $"Delete {unmerged.Count} branches with unmerged commits?",
+                new MarkupString($"<p>Their commits are not in {WebUtility.HtmlEncode(_base)}. {WebUtility.HtmlEncode(Keymap.UndoName(W.Settings))} restores the deleted branches until your next action.</p><ul class=\"gf-message-list\">{shown}{more}</ul>"),
+                yesText: "Delete anyway", cancelText: "Cancel");
+            if (sure != true) return;
+        }
 
         // Removed worktrees cannot be restored: work in them is lost only once the user has seen the list and agreed.
         var risky = worktrees.Concat(items.Select(i => i.Worktree).OfType<WorktreeCleanupItem>()).Where(w => w.NeedsConfirmation).ToList();
